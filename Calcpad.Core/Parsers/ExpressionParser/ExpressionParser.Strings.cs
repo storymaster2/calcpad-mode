@@ -99,6 +99,37 @@ namespace Calcpad.Core
             return _stringVariables.ContainsKey(s.ToString());
         }
 
+        private string PreProcessBlockExpression(string expression)
+        {
+            if (!expression.Contains("$block", StringComparison.OrdinalIgnoreCase))
+                return PreProcessExpression(expression);
+
+            var comments = new List<(int Start, int Length)>();
+            WorksheetBlock.CollectComments(expression, 0, comments);
+            if (comments.Count == 0)
+                return PreProcessExpression(expression);
+
+            var masked = new StringBuilder(expression.Length);
+            var marks = new string[comments.Count];
+            var offset = 0;
+            for (var i = 0; i < comments.Count; ++i)
+            {
+                var (start, length) = comments[i];
+                marks[i] = $"\u0001{i}\u0002";
+                masked.Append(expression.AsSpan(offset, start - offset)).Append(marks[i]);
+                offset = start + length;
+            }
+            masked.Append(expression.AsSpan(offset));
+
+            var processed = new StringBuilder(PreProcessExpression(masked.ToString()));
+            for (var i = 0; i < comments.Count; ++i)
+            {
+                var (start, length) = comments[i];
+                processed.Replace(marks[i], expression.Substring(start, length));
+            }
+            return processed.ToString();
+        }
+
         private string PreProcessExpression(string expression)
         {
             // First evaluate any string functions, then expand variables

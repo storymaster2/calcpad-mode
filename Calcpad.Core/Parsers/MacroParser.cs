@@ -169,6 +169,7 @@ namespace Calcpad.Core
             var macroName = string.Empty;
             var lineNumber = includeLine;
             var macroDefCount = 0;
+            var blockDepth = 0;
             var hasErrors = false;
             ReadOnlySpan<char> lineContent = "code";
             List<string> macroParameters = null;
@@ -189,9 +190,10 @@ namespace Calcpad.Core
                         AppendLine(sourceLine);
                         continue;
                     }
-                    if (lineContent[0] == '#' && ParseKeyword(lineContent))
+                    if (blockDepth == 0 && lineContent[0] == '#' && ParseKeyword(lineContent))
                         continue;
 
+                    blockDepth = WorksheetBlock.TrackLine(lineContent, blockDepth);
                     if (macroDefCount == 1)
                     {
                         macroBuilder.Append(sourceLine).AppendLine();

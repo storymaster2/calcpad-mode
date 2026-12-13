@@ -93,6 +93,27 @@ There are two types of expression blocks that differ only in the way they are re
 
 As the respective names imply, `$Block` is rendered on multiple lines, one for each expression, and for `$Inline` all expressions are rendered on a single line sequentially from left to right.
 
+A multiline `$Block` can also contain quoted worksheet comments and the visibility
+directives `#hide` and `#show` (with or without a trailing semicolon):
+
+~~~calcpad
+adjust(x) = $block{
+    'Input,'x;
+    #hide
+    adjusted = x * 2;
+    #show
+    'Result,'adjusted + 1;
+}
+adjust(3)
+~~~
+
+Visible lines are rendered symbolically at the definition, not repeated when
+the function is called. A hidden math line still executes during a call, and
+the last math expression supplies the return value even if it is hidden or
+followed by comments. Directives affect only the block they appear in.
+Use the Unicode prime (`′`) in identifiers such as `f′_c`; the ASCII apostrophe
+delimits comments.
+
 You can use expression blocks to create multiline functions when a single expression is not sufficient to evaluate the result.
 Such is the *quadRoots* function in the example below that find the roots of a quadratic equation by given coefficients *a*, *b*, *c* and returns them as a vector of two elements $[x_1; x_2]$.
 

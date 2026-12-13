@@ -21,24 +21,26 @@ namespace Calcpad.Highlighter.Linter.Validators.Stage3
             if (stage3.CommandBlockFunctions.Count == 0)
                 return;
 
-            // Validate that command block definitions don't contain # directives
-            ValidateNoHashDirectivesInBlocks(stage3, result);
+            ValidateDirectives(stage3, result);
 
             ValidateCommandBlockCalls(stage3, result, tokenProvider);
         }
 
-        /// <summary>
-        /// Validates that command block statements don't contain # symbol.
-        /// Inside $Inline, $Block, $While blocks, # directives are not allowed.
-        /// Use if(), $Repeat, etc. instead.
-        /// </summary>
-        private void ValidateNoHashDirectivesInBlocks(Stage3Context stage3, LinterResult result)
+        private static void ValidateDirectives(Stage3Context stage3, LinterResult result)
         {
             foreach (var kvp in stage3.CommandBlockFunctions)
             {
                 var blockInfo = kvp.Value;
 
-                // Check each statement in the block for # symbol
+                if (blockInfo.BlockType == "Block")
+                {
+                    foreach (var (column, directive) in blockInfo.UnsupportedDirectives)
+                        result.AddError(blockInfo.LineNumber, column, column + directive.Length, "CPD-3409",
+                            $"Directive '{directive}' is not supported inside $block.");
+                    continue;
+                }
+
+                // Other command blocks still only accept math expressions.
                 foreach (var statement in blockInfo.Statements)
                 {
                     var hashIdx = statement.AsSpan().IndexOf('#');

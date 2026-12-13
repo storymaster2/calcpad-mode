@@ -4,6 +4,7 @@ using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq.Expressions;
 using System.Text;
+using System.Web;
 
 namespace Calcpad.Core
 {
@@ -74,6 +75,7 @@ namespace Calcpad.Core
             private Variable _var;
             private IScalarValue _va = RealValue.NaN, _vb = RealValue.NaN;
             private SolverItem[] _items;
+            private List<SolverItem[]> _displayRows;
             private Func<IValue> _a, _b, _f, _y;
 
             private string Script { get; }
@@ -115,9 +117,8 @@ namespace Calcpad.Core
                     _parser._input.AddLocalVariables(_localVariables);
                     try
                     {
-                        _items = IsBlock ?
-                            ParseBlockOrInline(Script) :
-                            _items = ParseSolver(Script);
+                        _items = _type == SolverTypes.Block ? ParseWorksheetBlock() :
+                            IsBlock ? ParseBlockOrInline(Script) : ParseSolver(Script);
                     }
                     finally
                     {
@@ -312,8 +313,85 @@ namespace Calcpad.Core
                 return itemArray;
             }
 
+            private SolverItem[] ParseWorksheetBlock()
+            {
+                if (Script.AsSpan().IndexOfAny('\'', '"', '#') < 0)
+                    return ParseBlockOrInline(Script);
+
+                var math = new List<SolverItem>();
+                _displayRows = [];
+                var visible = true;
+
+                foreach (var row in WorksheetBlock.ReadRows(Script))
+                {
+                    if (row.Directive is not null)
+                    {
+                        if (!WorksheetBlock.TryGetVisibility(row.Directive, out visible))
+                            throw new MathParserException($"Directive '{row.Directive}' is not supported inside $block.")
+                            {
+                                LineOffset = Script.AsSpan(0, row.Offset).Count('\n')
+                            };
+                        continue;
+                    }
+
+                    var display = new List<SolverItem>(row.Parts.Count);
+                    foreach (var part in row.Parts)
+                    {
+                        var item = new SolverItem { Input = part.Text };
+                        if (part.Kind == WorksheetBlock.PartKind.Text)
+                        {
+                            var escaped = HttpUtility.HtmlEncode(part.Text);
+                            item.Html = $"<span class=\"block-comment\">{escaped}</span>";
+                            item.Xml = XmlWriter.Run(escaped, XmlWriter.NormalText);
+                        }
+                        else
+                        {
+                            try
+                            {
+                                _parser.Parse(part.Text, true);
+                            }
+                            catch (MathParserException ex)
+                            {
+                                ex.LineOffset = (ex.LineOffset ?? 0) + Script.AsSpan(0, part.Offset).Count('\n');
+                                throw;
+                            }
+
+                            item.Rpn = _parser._rpn;
+                            math.Add(item);
+                        }
+                        if (visible)
+                            display.Add(item);
+                    }
+
+                    if (visible)
+                        _displayRows.Add([.. display]);
+                }
+
+                if (math.Count == 0)
+                    throw new MathParserException("$block requires at least one math expression.") { LineOffset = 0 };
+
+                return [.. math];
+            }
+
+            private string[] FormatWorksheetRows(Func<SolverItem, string> format, string separator)
+            {
+                var lines = new string[_displayRows.Count];
+                for (int i = 0; i < lines.Length; ++i)
+                    lines[i] = string.Join(separator, Array.ConvertAll(_displayRows[i], item => format(item)));
+
+                return lines;
+            }
+
             private void RenderOutput()
             {
+                if (_displayRows is not null)
+                {
+                    foreach (var row in _displayRows)
+                        for (var i = 0; i < row.Length; ++i)
+                            row[i].Render(_parser);
+                    return;
+                }
+
                 for (int i = 0, n = _items.Length; i < n; ++i)
                     _items[i].Render(_parser);
 
@@ -591,6 +669,9 @@ namespace Calcpad.Core
             {
                 var len = _items.Length;
                 var writer = new HtmlWriter(_parser._settings, _parser.Phasor);
+                if (_displayRows is not null)
+                    return writer.FormatBlock(FormatWorksheetRows(item => item.Html, " "));
+
                 if (IsBlock)
                 {
                     var html = new string[len];
@@ -682,6 +763,9 @@ namespace Calcpad.Core
             {
                 var len = _items.Length;
                 var writer = new XmlWriter(_parser._settings, _parser.Phasor);
+                if (_displayRows is not null)
+                    return writer.FormatBlock(FormatWorksheetRows(item => item.Xml, XmlWriter.Run(" ")));
+
                 if (IsBlock)
                 {
                     var xml = new string[len];
@@ -767,6 +851,9 @@ namespace Calcpad.Core
             {
                 var len = _items.Length;
                 var writer = new TextWriter(_parser._settings, _parser.Phasor);
+                if (_displayRows is not null)
+                    return writer.FormatBlock(FormatWorksheetRows(item => item.Input, " "));
+
                 if (IsBlock)
                 {
                     var text = new string[len];

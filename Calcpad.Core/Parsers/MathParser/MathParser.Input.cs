@@ -39,6 +39,8 @@ namespace Calcpad.Core
 
                 CharTypes[DecimalSymbol] = TokenTypes.Constant;
                 CharTypes['\t'] = TokenTypes.None;
+                CharTypes['\r'] = TokenTypes.None;
+                CharTypes['\n'] = TokenTypes.None;
                 CharTypes[' '] = TokenTypes.None;
                 CharTypes['$'] = TokenTypes.Solver;
                 CharTypes['?'] = TokenTypes.Input;
@@ -96,7 +98,6 @@ namespace Calcpad.Core
                 var isSolver = false;
                 var isInput = false;
                 var isSubscript = false;
-                var bracketCounter = 0;
                 var parenDepth = 0;
                 var tokenLiteral = new TextSpan(expression);
                 var unitsLiteral = new TextSpan(expression);
@@ -107,6 +108,10 @@ namespace Calcpad.Core
                 for (int i = 0; i <= n; ++i)
                 {
                     var c = (i == n) ? ' ' : expression[i];
+                    if (c == '_' && i > 0 && expression[i - 1] == ' ' &&
+                        i + 1 < n && (expression[i + 1] is '\r' or '\n'))
+                        c = ' ';
+
                     var tt = GetCharType(c); // Get the type from a predefined array
                     if (pt == TokenTypes.Unit || pt == TokenTypes.Variable)
                     {
@@ -118,7 +123,7 @@ namespace Calcpad.Core
                     else
                         isSubscript = false;
 
-                    if (!isInput && InputSolver(c, tt, ref textSpan, tokenLiteral, i))
+                    if (!isInput && InputSolver(c, tt, ref textSpan, tokenLiteral, expression, n, ref i))
                         continue;
 
                     if (InputInput(c, ref tt, ref tokenLiteral, i))
@@ -367,7 +372,8 @@ namespace Calcpad.Core
 
                 throw Exceptions.MissingRightSolverBracket();
 
-                bool InputSolver(char c, TokenTypes tt, ref TextSpan ts, TextSpan tokenLiteral, int i)
+                bool InputSolver(char c, TokenTypes tt, ref TextSpan ts, TextSpan tokenLiteral,
+                    ReadOnlySpan<char> expression, int n, ref int i)
                 {
                     if (tt == TokenTypes.Solver && !isSolver)
                     {
@@ -382,35 +388,32 @@ namespace Calcpad.Core
                         switch (c)
                         {
                             case '{':
-                                if (bracketCounter == 0)
-                                {
-                                    var s = ts.Cut();
-                                    st = SolverBlock.GetSolverType(s);
-                                    if (st == SolverBlock.SolverTypes.Error)
-                                        throw Exceptions.InvalidSolver(s.ToString());
+                                var keyword = ts.Cut();
+                                st = SolverBlock.GetSolverType(keyword);
+                                if (st == SolverBlock.SolverTypes.Error)
+                                    throw Exceptions.InvalidSolver(keyword.ToString());
 
-                                    ts.Reset(i + 1);
-                                }
-                                else
-                                    ts.Expand();
+                                var end = WorksheetBlock.ClosingBrace(expression[..n], i);
+                                if (end < 0)
+                                    throw Exceptions.MissingRightSolverBracket();
 
-                                ++bracketCounter;
-                                break;
-                            case '}':
-                                --bracketCounter;
-                                if (bracketCounter == 0)
+                                try
                                 {
                                     t = new Token(string.Empty, TokenTypes.Solver)
                                     {
-                                        Index = AddSolver(ts.ToString(), st)
+                                        Index = AddSolver(expression[(i + 1)..end].ToString(), st)
                                     };
-                                    tokens.Enqueue(t);
-                                    st = SolverBlock.SolverTypes.None;
-                                    isSolver = false;
                                 }
-                                else
-                                    ts.Expand();
+                                catch (MathParserException ex) when (ex.LineOffset.HasValue)
+                                {
+                                    ex.LineOffset += expression[..i].Count('\n');
+                                    throw;
+                                }
 
+                                tokens.Enqueue(t);
+                                st = SolverBlock.SolverTypes.None;
+                                isSolver = false;
+                                i = end;
                                 break;
                             default:
                                 ts.Expand();
@@ -469,7 +472,7 @@ namespace Calcpad.Core
             internal int GetTargetUnits(ReadOnlySpan<char> expression)
             {
                 var len = expression.Length;
-                var n = expression.LastIndexOf('|');
+                var n = LastOutsideWorksheetBlocks(expression, '|');
                 if (n >= 0)
                 {
                     if (n < len)
@@ -486,7 +489,7 @@ namespace Calcpad.Core
                 }
                 else
                 {
-                    n = expression.LastIndexOf(':');
+                    n = LastOutsideWorksheetBlocks(expression, ':');
                     if (n >= 0)
                     {
                         if (n < len)
@@ -517,6 +520,30 @@ namespace Calcpad.Core
                     }
                 }
                 return n;
+            }
+
+            private static int LastOutsideWorksheetBlocks(ReadOnlySpan<char> text, char separator)
+            {
+                if (!text.Contains("$block", StringComparison.OrdinalIgnoreCase))
+                    return text.LastIndexOf(separator);
+
+                var last = -1;
+                for (var i = 0; i < text.Length; ++i)
+                {
+                    if (text[i] == separator)
+                        last = i;
+                    else if (text[i] == '$')
+                    {
+                        var brace = WorksheetBlock.OpeningBraceAt(text, i);
+                        if (brace >= 0)
+                        {
+                            i = WorksheetBlock.ClosingBrace(text, brace);
+                            if (i < 0)
+                                break;
+                        }
+                    }
+                }
+                return last;
             }
 
             private Token MakeFunctionToken(string s, bool mustExist)
@@ -956,9 +983,15 @@ namespace Calcpad.Core
             private int AddSolver(string script, SolverBlock.SolverTypes st)
             {
                 ++_parser._isSolver;
-                _solveBlocks.Add(new SolverBlock(script, st, _parser));
-                --_parser._isSolver;
-                return _solveBlocks.Count - 1;
+                try
+                {
+                    _solveBlocks.Add(new SolverBlock(script, st, _parser));
+                    return _solveBlocks.Count - 1;
+                }
+                finally
+                {
+                    --_parser._isSolver;
+                }
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using Calcpad.Core;
 
 namespace Calcpad.Highlighter.ContentResolution
 {
@@ -14,6 +15,9 @@ namespace Calcpad.Highlighter.ContentResolution
         /// From Calcpad.Wpf UserDefined.cs: "_;|&@:({["
         /// Note: '_' is handled separately as explicit continuation with space before it.
         /// </summary>
+        // Keep a physical row boundary without splitting the logical line during macro expansion.
+        internal const char WorksheetRowBreak = '\u2028';
+
         private static readonly HashSet<char> LineExtensionChars = new HashSet<char> { ';', '|', '&', '@', ':', '(', '{', '[' };
 
         /// <summary>
@@ -37,7 +41,10 @@ namespace Calcpad.Highlighter.ContentResolution
 
                 // Continue if: explicit continuation OR (implicit continuation AND unbalanced delimiters)
                 bool hasUnbalanced = parenDepth > 0 || bracketDepth > 0 || braceDepth > 0;
-                bool shouldContinue = explicitCont || (implicitCont && hasUnbalanced);
+                var blockDepth = WorksheetBlock.TrackLine(line, 0);
+                bool shouldContinue = blockDepth > 0 || explicitCont || (implicitCont && hasUnbalanced);
+                if (blockDepth > 0)
+                    baseContent = line;
 
                 if (shouldContinue && i < lines.Count - 1)
                 {
@@ -71,6 +78,14 @@ namespace Calcpad.Highlighter.ContentResolution
 
                         var (nextExplicitCont, nextImplicitCont, nextContent, nextParenDepth, nextBracketDepth, nextBraceDepth) = GetLineContinuationWithDepth(nextLine);
 
+                        var wasInBlock = blockDepth > 0;
+                        blockDepth = WorksheetBlock.TrackLine(nextLine, blockDepth);
+                        if (wasInBlock)
+                        {
+                            fullLineBuilder.Append(WorksheetRowBreak);
+                            nextContent = nextLine;
+                        }
+
                         // Update cumulative depth
                         currentParenDepth += nextParenDepth;
                         currentBracketDepth += nextBracketDepth;
@@ -78,7 +93,8 @@ namespace Calcpad.Highlighter.ContentResolution
 
                         // Check if we should continue: explicit continuation OR (implicit continuation AND still unbalanced)
                         bool stillUnbalanced = currentParenDepth > 0 || currentBracketDepth > 0 || currentBraceDepth > 0;
-                        bool stillContinuing = nextExplicitCont || (nextImplicitCont && stillUnbalanced);
+                        bool stillContinuing = blockDepth > 0 ||
+                            (!wasInBlock && (nextExplicitCont || (nextImplicitCont && stillUnbalanced)));
 
                         if (stillContinuing && j < lines.Count - 1)
                         {

@@ -21,6 +21,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\Calcpad.Core\Parsers\WorksheetBlock.cs" Link="Parsing\WorksheetBlock.cs" />
     <!-- Exclude sample files that have external dependencies -->
     <Compile Remove="Samples\**" />
     <!-- Exclude test files from compilation -->

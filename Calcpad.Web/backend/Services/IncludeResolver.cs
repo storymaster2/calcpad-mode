@@ -73,11 +73,14 @@ namespace Calcpad.Server.Services
 
             using var reader = new System.IO.StringReader(content);
             string? line;
+            var blockDepth = 0;
             while ((line = reader.ReadLine()) != null)
             {
                 var trimmed = line.AsSpan().Trim();
 
-                if (trimmed.StartsWith("'"))
+                var wasInBlock = blockDepth > 0;
+                blockDepth = Calcpad.Core.WorksheetBlock.TrackLine(trimmed, blockDepth);
+                if (wasInBlock || trimmed.StartsWith("'"))
                     continue;
 
                 if (!trimmed.StartsWith("#include", StringComparison.OrdinalIgnoreCase) ||

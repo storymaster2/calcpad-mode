@@ -86,6 +86,7 @@ namespace Calcpad.Core
             var lineCount = lines.Count - 1;
             var s = string.Empty;
             var textSpan = s.AsSpan();
+            var blockDepth = 0;
             try
             {
                 while (++_currentLine < lineCount)
@@ -122,7 +123,16 @@ namespace Calcpad.Core
                         _parser.Line = _currentLine + 1;
 
                     lineSpan = lineSpan.Trim();
-                    if (HasLineExtension(textSpan.TrimEnd()))
+                    var wasInBlock = blockDepth > 0;
+                    if (!IsNonCpdMode)
+                        blockDepth = WorksheetBlock.TrackLine(lineSpan, blockDepth);
+
+                    if (wasInBlock)
+                    {
+                        s = $"{textSpan}\n{lineSpan}";
+                        textSpan = s.AsSpan();
+                    }
+                    else if (HasLineExtension(textSpan.TrimEnd()))
                     {
                         var c = textSpan[^1];
                         if (c == '_')
@@ -135,7 +145,7 @@ namespace Calcpad.Core
                     else
                         textSpan = lineSpan;
 
-                    if (HasLineExtension(textSpan.TrimEnd()))
+                    if (blockDepth > 0 ? _currentLine < lineCount - 1 : HasLineExtension(textSpan.TrimEnd()))
                     {
                         _lineCache[_currentLine] = new(null, Keyword.SkipLine);
                         continue;
@@ -681,7 +691,7 @@ namespace Calcpad.Core
                         // Pre-process: expand string functions and variables before MathParser
                         var hadStringFunctions = expressionText.Contains("$(");
                         if (_stringVariables.Count > 0 || _tableVariables.Count > 0 || hadStringFunctions)
-                            expressionText = PreProcessExpression(expressionText);
+                            expressionText = PreProcessBlockExpression(expressionText);
 
                         // If the expression was entirely a string function and the result
                         // is not a valid math expression, output it directly as text
@@ -773,11 +783,14 @@ namespace Calcpad.Core
                             errText = token.Value.Replace("?", "<input type=\"text\" size=\"2\" name=\"Var\">");
                         else
                             errText = HttpUtility.HtmlEncode(token.Value);
-                        errText = string.Format(Messages.Error_in_0_on_line_1_2, errText, LineHtml(_currentLine), ex.Message);
-                        _sb.Append($"<span class=\"err\"{Id(_currentLine)}>{errText}</span>");
+                        var errorLine = ex.LineOffset is int offset
+                            ? _currentLine - token.Value.AsSpan().Count('\n') + offset
+                            : _currentLine;
+                        errText = string.Format(Messages.Error_in_0_on_line_1_2, errText, LineHtml(errorLine), ex.Message);
+                        _sb.Append($"<span class=\"err\"{Id(errorLine)}>{errText}</span>");
                         EngineErrorCount++;
                         if (Debug)
-                            _errors.Enqueue(_currentLine);
+                            _errors.Enqueue(errorLine);
 
                         if (++_errorCount == 40)
                             throw new MathParserException(Messages.Too_many_errors);

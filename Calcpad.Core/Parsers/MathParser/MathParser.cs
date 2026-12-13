@@ -860,6 +860,20 @@ namespace Calcpad.Core
             bool changed = false;
             while (pos < expression.Length)
             {
+                // Block statements are rewritten separately when they are parsed.
+                if (expression[pos] == '$')
+                {
+                    var brace = WorksheetBlock.OpeningBraceAt(expression, pos);
+                    if (brace >= 0)
+                    {
+                        var end = WorksheetBlock.ClosingBrace(expression, brace);
+                        end = end < 0 ? expression.Length : end + 1;
+                        sb.Append(expression.AsSpan(pos, end - pos));
+                        pos = end;
+                        continue;
+                    }
+                }
+
                 // Find next identifier start
                 int nameStart = pos;
                 while (pos < expression.Length && (char.IsLetterOrDigit(expression[pos]) || expression[pos] == '_'))

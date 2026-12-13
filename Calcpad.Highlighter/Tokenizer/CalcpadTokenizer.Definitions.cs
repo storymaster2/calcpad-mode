@@ -1,4 +1,5 @@
 using System;
+using Calcpad.Core;
 using System.Collections.Generic;
 using System.Text;
 using Calcpad.Highlighter.ContentResolution;
@@ -225,7 +226,7 @@ namespace Calcpad.Highlighter.Tokenizer
                     };
 
                     // Detect command block pattern in expression
-                    var commandBlock = DetectCommandBlock(expression, funcDef);
+                    var commandBlock = DetectCommandBlock(expression, funcDef, _lintDefLineText, _lintExpressionStartColumn);
                     if (commandBlock != null)
                     {
                         funcDef.CommandBlock = commandBlock;
@@ -368,7 +369,15 @@ namespace Calcpad.Highlighter.Tokenizer
             if (startColumn >= lineText.Length)
                 return string.Empty;
 
-            var afterEquals = lineText.AsSpan(startColumn);
+            var afterEquals = lineText.AsSpan(startColumn).TrimStart();
+            var blockBrace = WorksheetBlock.OpeningBraceAt(afterEquals, 0);
+            if (blockBrace >= 0)
+            {
+                var body = afterEquals.ToString().Replace(ContentResolver.WorksheetRowBreak, '\n');
+                var end = WorksheetBlock.ClosingBrace(body, blockBrace);
+                return end < 0 ? body : body[..(end + 1)];
+            }
+
             var result = new StringBuilder(afterEquals.Length);
 
             for (int i = 0; i < afterEquals.Length; i++)
@@ -386,7 +395,7 @@ namespace Calcpad.Highlighter.Tokenizer
         /// Detects if an expression is a command block ($Inline{...}, $Block{...}, $While{...})
         /// and extracts its statements.
         /// </summary>
-        private static CommandBlockInfo DetectCommandBlock(string expression, FunctionDefinition funcDef)
+        private static CommandBlockInfo DetectCommandBlock(string expression, FunctionDefinition funcDef, string line, int startColumn)
         {
             var exprSpan = expression.AsSpan();
             string blockType = null;
@@ -404,8 +413,34 @@ namespace Calcpad.Highlighter.Tokenizer
             if (braceIndex < 0)
                 return null;
 
-            var blockContent = ExtractBlockContent(expression, braceIndex);
-            var statements = SplitBlockStatements(blockContent);
+            var directives = new List<(int Column, string Text)>();
+            List<string> statements;
+            if (blockType == "Block")
+            {
+                var end = WorksheetBlock.ClosingBrace(exprSpan, braceIndex);
+                end = end < 0 ? exprSpan.Length : end;
+                var body = expression[(braceIndex + 1)..end];
+                var bodyColumn = line.Length - line.AsSpan(startColumn).TrimStart().Length + braceIndex + 1;
+                statements = [];
+                foreach (var row in WorksheetBlock.ReadRows(body))
+                {
+                    if (row.Directive is not null)
+                    {
+                        if (!WorksheetBlock.TryGetVisibility(row.Directive, out _))
+                            directives.Add((bodyColumn + row.Offset, row.Directive));
+                        continue;
+                    }
+
+                    foreach (var part in row.Parts)
+                        if (part.Kind == WorksheetBlock.PartKind.Math)
+                            statements.Add(part.Text);
+                }
+            }
+            else
+            {
+                var blockContent = ExtractBlockContent(expression, braceIndex);
+                statements = SplitBlockStatements(blockContent);
+            }
 
             return new CommandBlockInfo
             {
@@ -413,6 +448,7 @@ namespace Calcpad.Highlighter.Tokenizer
                 Parameters = funcDef.Params,
                 BlockType = blockType,
                 Statements = statements,
+                UnsupportedDirectives = directives,
                 FullLine = funcDef.Name + "(" + string.Join(";", funcDef.Params) + ") = " + expression,
                 LineNumber = funcDef.LineNumber
             };

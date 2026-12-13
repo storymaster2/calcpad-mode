@@ -39,6 +39,19 @@ namespace Calcpad.Core
                 var c = s[i];
                 if (currentSeparator == ' ')
                 {
+                    if (c == '$')
+                    {
+                        var brace = WorksheetBlock.OpeningBraceAt(s, i);
+                        if (brace >= 0)
+                        {
+                            var end = WorksheetBlock.ClosingBrace(s, brace);
+                            if (end < 0)
+                                end = len - 1; // Leave the incomplete block to the math parser.
+                            ts.ExpandTo(end + 1);
+                            i = end;
+                            continue;
+                        }
+                    }
                     if (c == '(')
                     {
                         var isString = i > 0 && s[i - 1] == '$';
@@ -154,7 +167,9 @@ namespace Calcpad.Core
 
         private void AddToken(List<Token> tokens, ReadOnlySpan<char> value, char separator)
         {
-            var tokenValue = value.ToString().Replace("\"\"", "&quot;").Replace("''", "&apos;");
+            var tokenValue = value.ToString();
+            if (separator != ' ' || !value.Contains("$block", StringComparison.OrdinalIgnoreCase))
+                tokenValue = tokenValue.Replace("\"\"", "&quot;").Replace("''", "&apos;");
             var tokenType = GetTokenType(separator);
             if (tokenType == TokenTypes.Expression)
             {

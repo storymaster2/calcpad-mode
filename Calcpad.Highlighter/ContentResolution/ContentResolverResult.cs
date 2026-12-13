@@ -97,6 +97,8 @@ namespace Calcpad.Highlighter.ContentResolution
         /// </summary>
         public List<string> Statements { get; set; } = new();
 
+        internal List<(int Column, string Text)> UnsupportedDirectives { get; set; } = new();
+
         /// <summary>The full line containing the function definition</summary>
         public string FullLine { get; set; }
 

@@ -1,4 +1,5 @@
 using System;
+using Calcpad.Highlighter.ContentResolution;
 using System.Text;
 using Calcpad.Highlighter.Linter.Constants;
 using Calcpad.Highlighter.Linter.Helpers;
@@ -143,6 +144,12 @@ namespace Calcpad.Highlighter.Tokenizer
             for (int i = 0, len = text.Length; i < len; i++)
             {
                 var c = text[i];
+                if (c == ContentResolver.WorksheetRowBreak && _state.TextComment != '\0')
+                {
+                    Append(_state.CurrentType);
+                    _state.TextComment = '\0';
+                    _state.CurrentType = TokenType.None;
+                }
 
                 // Normalize whitespace (except in comments)
                 if (_state.CurrentType != TokenType.Comment)
