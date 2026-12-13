@@ -15,6 +15,7 @@ namespace Calcpad.Highlighter.Linter.Models
         public string Description { get; set; }
         public List<string> ParamTypes { get; set; }
         public List<string> ParamDescriptions { get; set; }
+        public string ReturnType { get; set; }
 
         /// <summary>Valid paramType values for custom functions (f(x;y) = ...)</summary>
         public static readonly HashSet<string> ValidFunctionParamTypes = new(StringComparer.OrdinalIgnoreCase)
@@ -25,7 +26,16 @@ namespace Calcpad.Highlighter.Linter.Models
             new(Enum.GetNames(typeof(TokenType)), StringComparer.OrdinalIgnoreCase);
 
         /// <summary>All known JSON property names for metadata comments</summary>
-        public static readonly string[] KnownProperties = { "desc", "paramTypes", "paramDesc" };
+        public static readonly string[] KnownProperties = { "desc", "paramTypes", "paramDesc", "returnType" };
+
+        internal static CalcpadType? ParseFunctionReturnType(string value) => value?.ToLowerInvariant() switch
+        {
+            "value" => CalcpadType.Value,
+            "vector" => CalcpadType.Vector,
+            "matrix" => CalcpadType.Matrix,
+            "any" => CalcpadType.Various,
+            _ => null
+        };
 
         /// <summary>
         /// Attempts to parse a metadata comment from a line of text.
@@ -101,6 +111,12 @@ namespace Calcpad.Highlighter.Linter.Models
                     result.ParamDescriptions = new List<string>();
                     foreach (var item in descsProp.EnumerateArray())
                         result.ParamDescriptions.Add(item.GetString() ?? string.Empty);
+                    hasAny = true;
+                }
+
+                if (root.TryGetProperty("returnType", out var returnProp) && returnProp.ValueKind == JsonValueKind.String)
+                {
+                    result.ReturnType = returnProp.GetString();
                     hasAny = true;
                 }
 

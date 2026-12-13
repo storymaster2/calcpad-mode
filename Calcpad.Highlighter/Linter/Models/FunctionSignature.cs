@@ -51,6 +51,28 @@ namespace Calcpad.Highlighter.Linter.Models
             return ParameterTypes[ParameterTypes.Length - 1];
         }
 
+        internal bool IsArgumentCompatible(int index, CalcpadType actual)
+        {
+            var expected = GetParameterType(index);
+            if (IsElementWise &&
+                expected is ParameterType.Scalar or ParameterType.Integer &&
+                actual is CalcpadType.Vector or CalcpadType.Matrix)
+                return true;
+
+            if (expected != ParameterType.Matrix || actual != CalcpadType.Vector)
+                return IsTypeCompatible(expected, actual);
+
+            // Core's AsMatrix promotes vectors to columns. Keep the stricter checks for
+            // symmetric/diagonal inputs and high-precision-only inputs; lint types do not track precision.
+            return Name.ToLowerInvariant() switch
+            {
+                "cholesky" or "eigen" or "eigenvals" or "eigenvecs" or "clsolve" or
+                "slsolve" or "smsolve" or "fft" or "ift" or "matmul" => false,
+                "cmsolve" => index != 0,
+                _ => true
+            };
+        }
+
         /// <summary>
         /// Checks if the given CalcpadType is compatible with the expected ParameterType.
         /// </summary>

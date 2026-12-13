@@ -203,7 +203,8 @@ namespace Calcpad.Highlighter.Tokenizer
                         Definition = expression,
                         LineNumber = _lintDefNameLine,
                         Source = sourceInfo.Source,
-                        SourceFile = sourceInfo.SourceFile
+                        SourceFile = sourceInfo.SourceFile,
+                        Description = _lintPendingMetadata?.Description
                     });
                     producedDefinition = true;
                 }
@@ -224,7 +225,8 @@ namespace Calcpad.Highlighter.Tokenizer
                         IsConst = _lintDefIsConst,
                         Description = _lintPendingMetadata?.Description,
                         ParamTypes = _lintPendingMetadata?.ParamTypes,
-                        ParamDescriptions = _lintPendingMetadata?.ParamDescriptions
+                        ParamDescriptions = _lintPendingMetadata?.ParamDescriptions,
+                        ReturnType = _lintPendingMetadata?.ReturnType
                     };
 
                     // Detect command block pattern in expression

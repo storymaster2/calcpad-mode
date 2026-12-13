@@ -44,6 +44,20 @@ namespace Calcpad.Tests.HighlighterTests
             Assert.Equal(0, TypeWarnings(result));
         }
 
+        [Theory]
+        [InlineData("atan2(M; 1)")]
+        [InlineData("root(64; M)")]
+        [InlineData("mod(M; 2)")]
+        public void ElementWiseBinaryFunction_AcceptsMatrix_NoTypeWarning(string call)
+        {
+            var source = $"M = [2; 3 | 4; 5]\nr = {call}\n";
+            Assert.Equal(0, TypeWarnings(Lint(source)));
+
+            var parser = new Calcpad.Core.ExpressionParser();
+            parser.Parse(source);
+            Assert.Equal(0, parser.EngineErrorCount);
+        }
+
         [Fact]
         public void NonElementWiseFunction_StillWarnsOnShapeMismatch()
         {
@@ -61,12 +75,25 @@ namespace Calcpad.Tests.HighlighterTests
         [InlineData("row(v; 1)")]
         [InlineData("col(v; 1)")]
         [InlineData("n_rows(v)")]
+        [InlineData("cmsolve(identity(3); v)")]
         public void MatrixFunction_AcceptsVector_NoTypeWarning(string call)
         {
             // Core coerces a vector into an n×1 column matrix (IValue.AsMatrix), so matrix
             // functions accept vectors without a type mismatch.
             var result = Lint($"v = [1; 2; 3]\nr = {call}\n");
             Assert.Equal(0, TypeWarnings(result));
+        }
+
+        [Theory]
+        [InlineData("cholesky(v)")]
+        [InlineData("eigen(v; 1)")]
+        [InlineData("fft(v)")]
+        [InlineData("cmsolve(v; v)")]
+        public void MatrixFunction_ThatRequiresSpecializedInput_StillWarnsOnVector(string call)
+        {
+            var result = Lint($"v = [1; 2; 3]\nr = {call}\n");
+            var warning = Assert.Single(result.Diagnostics, d => d.Code == "CPD-3309");
+            Assert.Contains("parameter 1 expects matrix but got vector", warning.Message);
         }
 
         [Theory]

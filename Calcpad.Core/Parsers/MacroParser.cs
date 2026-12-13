@@ -517,7 +517,7 @@ namespace Calcpad.Core
             return fields;
         }
 
-        private string ApplyMacros(ReadOnlySpan<char> lineContent)
+        private string ApplyMacros(ReadOnlySpan<char> lineContent, HashSet<string> activeMacros = null)
         {
             var index = lineContent.IndexOf("$");
             if (index < 0)
@@ -530,6 +530,7 @@ namespace Calcpad.Core
             var bracketCount = 0;
             var emptyMacro = new Macro(null, null, null);
             var macro = emptyMacro;
+            string macroKey = null;
             bool insideArgList = false;
             bool seenKeyword = false;
             Queue<string> fields = null;
@@ -566,12 +567,12 @@ namespace Calcpad.Core
                             var paramKey = pName.ToString();
                             if (keywordArguments.ContainsKey(paramKey))
                                 throw Exceptions.DuplicateArgument(paramKey);
-                            keywordArguments[paramKey] = ApplyMacros(pValue);
+                            keywordArguments[paramKey] = ApplyMacros(pValue, activeMacros);
                         }
                         else
                         {
                             if (seenKeyword) throw Exceptions.InvalidNumberOfArguments();
-                            var applied = ApplyMacros(rawArg);
+                            var applied = ApplyMacros(rawArg, activeMacros);
                             macroArguments.Add(string.IsNullOrWhiteSpace(applied) ? string.Empty : applied);
                         }
                         textSpan.Reset(i + 1);
@@ -579,8 +580,7 @@ namespace Calcpad.Core
                         if (c == ')')
                         {
                             insideArgList = false;
-                            var resolved = macro.ResolveArguments(macroArguments, keywordArguments);
-                            var s = ApplyMacros(macro.Run(resolved));
+                            var s = ExpandMacro();
                             var sbLength = stringBuilder.Length;
                             SetLineInputFields(s, stringBuilder, fields, false);
                             if (stringBuilder.Length == sbLength)
@@ -601,8 +601,11 @@ namespace Calcpad.Core
                     var macroName = textSpan.ToString();
                     int j, mlen = macroName.Length - 1;
                     for (j = 0; j < mlen; ++j)
-                        if (Macros.TryGetValue(macroName[j..], out macro))
+                    {
+                        macroKey = macroName[j..];
+                        if (Macros.TryGetValue(macroKey, out macro))
                             break;
+                    }
 
                     if (macro.IsEmpty)
                     {
@@ -624,8 +627,7 @@ namespace Calcpad.Core
                 {
                     if (!macro.IsEmpty)
                     {
-                        var resolved = macro.ResolveArguments(macroArguments, keywordArguments);
-                        var s = ApplyMacros(macro.Run(resolved));
+                        var s = ExpandMacro();
                         var sbLength = stringBuilder.Length;
                         SetLineInputFields(s, stringBuilder, fields, false);
                         if (stringBuilder.Length == sbLength)
@@ -658,12 +660,26 @@ namespace Calcpad.Core
                     stringBuilder.Append(textSpan.Cut());
             }
             else if (!insideArgList)
-            {
-                var resolved = macro.ResolveArguments(macroArguments, keywordArguments);
-                var s = ApplyMacros(macro.Run(resolved));
-                stringBuilder.Append(s);
-            }
+                stringBuilder.Append(ExpandMacro());
+
             return stringBuilder.ToString();
+
+            string ExpandMacro()
+            {
+                activeMacros ??= new(Macros.Comparer);
+                if (!activeMacros.Add(macroKey))
+                    throw Exceptions.CircularMacroReference(macroKey);
+
+                try
+                {
+                    var resolved = macro.ResolveArguments(macroArguments, keywordArguments);
+                    return ApplyMacros(macro.Run(resolved), activeMacros);
+                }
+                finally
+                {
+                    activeMacros.Remove(macroKey);
+                }
+            }
         }
 
 

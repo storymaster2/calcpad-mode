@@ -38,7 +38,6 @@ namespace Calcpad.Core
                 _stringBuilder.Clear();
                 var delimiter = writer.FormatOperator(';');
                 var assignment = writer.FormatOperator('=');
-                var globalAssignment = writer.FormatOperator('←');
                 if (_parser._functionDefinitionIndex >= 0)
                 {
                     var cf = _functions[_parser._functionDefinitionIndex];
@@ -85,12 +84,8 @@ namespace Calcpad.Core
                                     _parser.VariableSubstitution != VariableSubstitutionOptions.VariablesOnly))
                                 {
                                     subst = RenderRpn(rpn, true, writer, out hasOperators);
-                                    var eqLen = equation.LastIndexOf(assignment);
-                                    if (eqLen < 0)
-                                        eqLen = equation.LastIndexOf(globalAssignment);
-
-                                    eqLen += assignment.Length;
-                                    if (!equation.AsSpan(eqLen).SequenceEqual(subst))
+                                    if (_parser.VariableSubstitution == VariableSubstitutionOptions.SubstitutionsOnly ||
+                                        !equation.AsSpan(_assignmentPosition).SequenceEqual(subst))
                                     {
                                         if (_parser.VariableSubstitution != VariableSubstitutionOptions.SubstitutionsOnly)
                                         {
@@ -192,7 +187,7 @@ namespace Calcpad.Core
                                      tt == TokenTypes.MatrixMultiFunction)
                                 RenderMultiFunctionToken(t, b);
                             else if (tt == TokenTypes.CustomFunction)
-                                RenderCustomFunctionToken(t, b, (rpn[i] as NamedFunctionToken)?.ArgumentNames);
+                                RenderCustomFunctionToken(t, b, (rpn[i] as FunctionCallToken)?.Arguments);
                             else if (tt == TokenTypes.Vector)
                                 RenderVectorToken(t, b);
                             else if (tt == TokenTypes.RowDivisor)
@@ -662,7 +657,7 @@ namespace Calcpad.Core
                         t.ValType = ValueTypes.Vector;
                 }
 
-                void RenderCustomFunctionToken(RenderToken t, RenderToken b, string[] labels)
+                void RenderCustomFunctionToken(RenderToken t, RenderToken b, ArgumentDisplay[] arguments)
                 {
                     var cfParameterCount = t.ParameterCount - 1;
                     if (cfParameterCount < 0)
@@ -670,7 +665,7 @@ namespace Calcpad.Core
                         var cf = _functions[t.Index];
                         cfParameterCount = cf.ParameterCount - 1;
                     }
-                    var s = RenderParameters(t, b, cfParameterCount, labels: labels);
+                    var s = RenderParameters(t, b, cfParameterCount, arguments: arguments);
                     t.Content = string.Concat(
                         writer.FormatVariable(t.Content, string.Empty, false),
                         "\u200A",
@@ -695,31 +690,36 @@ namespace Calcpad.Core
                     t.MaxOffset = 0;
                 }
 
-                string RenderParameters(RenderToken t, RenderToken b, int count, bool matrix = false, string[] labels = null)
+                string RenderParameters(RenderToken t, RenderToken b, int count, bool matrix = false,
+                    ArgumentDisplay[] arguments = null)
                 {
-                    string WithLabel(int index, string value)
+                    string rendered = null;
+                    var delimiter = matrix ? writer.FormatOperator('|') : div;
+                    for (int i = Math.Max(count, 0); i >= 0; --i)
                     {
-                        var label = labels is not null && index < labels.Length ? labels[index] : null;
-                        return label is null ? value : string.Concat(
-                            writer.FormatVariable(label, string.Empty, false), writer.FormatOperator('='), value);
-                    }
+                        var argument = i >= count ? b : stackBuffer.Pop();
+                        var display = arguments is not null && i < arguments.Length ? arguments[i] : default;
+                        if (display.IsDefault)
+                            continue;
 
-                    var s = WithLabel(count, b.Content);
-                    t.Level = b.Level;
-                    t.MinOffset = b.MinOffset;
-                    t.MaxOffset = b.MaxOffset;
-                    var d = matrix ? writer.FormatOperator('|') : div;
-                    for (int j = 0; j < count; ++j)
-                    {
-                        var a = stackBuffer.Pop();
-                        s = string.Concat(WithLabel(count - j - 1, a.Content), d, s);
-                        if (a.Level > t.Level)
-                            t.Level = a.Level;
-
-                        t.MinOffset = Math.Min(a.MinOffset, t.MinOffset);
-                        t.MaxOffset = Math.Max(a.MaxOffset, t.MaxOffset);
+                        var value = display.Name is null ? argument.Content : string.Concat(
+                            writer.FormatVariable(display.Name, string.Empty, false), writer.FormatOperator('='), argument.Content);
+                        if (rendered is null)
+                        {
+                            rendered = value;
+                            t.Level = argument.Level;
+                            t.MinOffset = argument.MinOffset;
+                            t.MaxOffset = argument.MaxOffset;
+                        }
+                        else
+                        {
+                            rendered = string.Concat(value, delimiter, rendered);
+                            t.Level = Math.Max(argument.Level, t.Level);
+                            t.MinOffset = Math.Min(argument.MinOffset, t.MinOffset);
+                            t.MaxOffset = Math.Max(argument.MaxOffset, t.MaxOffset);
+                        }
                     }
-                    return s;
+                    return rendered ?? string.Empty;
                 }
 
                 void RenderFactorialToken(RenderToken t, RenderToken b)

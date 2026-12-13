@@ -79,15 +79,17 @@
             internal FunctionToken(string content) : base(content, TokenTypes.MultiFunction) { }
         }
 
-        private sealed class NamedFunctionToken : Token
-        {
-            internal readonly string[] ArgumentNames;
+        private readonly record struct ArgumentDisplay(string Name, bool IsDefault);
 
-            internal NamedFunctionToken(Token function, string[] argumentNames)
+        private sealed class FunctionCallToken : Token
+        {
+            internal readonly ArgumentDisplay[] Arguments;
+
+            internal FunctionCallToken(Token function, ArgumentDisplay[] arguments)
                 : base(function.Content, function.Type, function.Order)
             {
                 Index = function.Index;
-                ArgumentNames = argumentNames;
+                Arguments = arguments;
             }
         }
 

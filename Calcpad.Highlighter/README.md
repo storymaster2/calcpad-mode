@@ -342,7 +342,10 @@ SnippetRegistry.GetOperators()        // FrozenSet<char> of operator characters
 These are used by `NamingValidator` to detect conflicts (e.g., a variable named `sin`) and by the tokenizer to classify identifiers.
 
 **3. Function signature validation (Linter):**
-The `FunctionTypeValidator` uses snippet parameter metadata to check call-site argument counts and types:
+The `FunctionTypeValidator` uses snippet parameter metadata to check call-site argument counts and types.
+Functions marked as element-wise also accept vectors and matrices in scalar or integer argument positions, matching Core.
+Ordinary matrix parameters also accept vectors as one-column matrices, matching Core.
+Parameters that require a symmetric or diagonal matrix or high-precision input retain stricter checks.
 
 ```csharp
 // Get the most permissive overload for each function

@@ -25,7 +25,7 @@ public class KeywordOnlyFunctionTests
     }
 
     [Fact]
-    public void OutputLabelsEachCallIndependentlyAndKeepsLabelsInTheEquationCache()
+    public void OutputShowsOnlySuppliedArgumentsAndKeepsThemInTheEquationCache()
     {
         var parser = new MathParser(new MathSettings());
         parser.Parse("ordinary(x; y = 2) = x + y");
@@ -33,21 +33,43 @@ public class KeywordOnlyFunctionTests
         parser.Parse(Definition);
         parser.Calculate();
 
-        parser.Parse("ordinary(1) + ordinary(y = 4; x = 2) + score(1; f\u2032_c = ordinary(1; y = 4))");
+        parser.Parse("ordinary(1) + ordinary(1; 2) + ordinary(y = 2; x = 2) + " +
+            "score(1; f\u2032_c = ordinary(1; y = 4)) + score(1; f\u2032_c = 5; extra = 2)");
         var cache = parser.WriteEquationToCache();
         parser.Parse("1");
         Assert.True(parser.ReadEquationFromCache(cache));
         parser.Calculate();
 
         var output = parser.ToString().Replace("\u200A", "");
+        Assert.Contains("ordinary(1)", output);
         Assert.Contains("ordinary(1; 2)", output);
-        Assert.Contains("ordinary(x = 2; y = 4)", output);
-        Assert.Contains("score(1; f\u2032_c = ordinary(1; y = 4); extra = 2)", output);
-        Assert.Equal("161", parser.ResultAsVal);
+        Assert.Contains("ordinary(x = 2; y = 2)", output);
+        Assert.Contains("score(1; f\u2032_c = ordinary(1; y = 4))", output);
+        Assert.Contains("score(1; f\u2032_c = 5; extra = 2)", output);
+        Assert.Equal("314", parser.ResultAsVal);
         Assert.Contains("</var> = ", parser.ToHtml());
         System.Xml.Linq.XElement.Parse("<root xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\" " +
             "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">" +
             parser.ToXml() + "</root>");
+    }
+
+    [Theory]
+    [InlineData("optional()", "optional() = 5")]
+    [InlineData("result = optional(offset = 2)", "result = optional(offset = 2) = 5")]
+    [InlineData("optional(offset = baseline)", "optional(offset = baseline) = optional(offset = 3) = 6")]
+    public void OutputHidesOmittedDefaultsInSymbolicAndSubstitutedCalls(string call, string expected)
+    {
+        var parser = new MathParser(new MathSettings { Substitute = true });
+        parser.Parse("baseline = 3");
+        parser.Calculate();
+        parser.Parse("optional(*; amount = baseline; offset = 2) = amount + offset");
+        parser.Calculate();
+
+        parser.Parse(call);
+        parser.Calculate();
+
+        Assert.Equal(expected, parser.ToString().Replace("\u200A", ""));
+        Assert.DoesNotContain("<var>amount</var>", parser.ToHtml());
     }
 
     [Theory]

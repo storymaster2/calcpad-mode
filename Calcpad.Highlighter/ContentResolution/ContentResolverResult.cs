@@ -75,6 +75,8 @@ namespace Calcpad.Highlighter.ContentResolution
 
         /// <summary>User-provided descriptions per parameter.</summary>
         public List<string> ParamDescriptions { get; set; }
+
+        public string ReturnType { get; set; }
     }
 
     /// <summary>
@@ -131,6 +133,7 @@ namespace Calcpad.Highlighter.ContentResolution
         public int LineNumber { get; set; }
         public string Source { get; set; }
         public string SourceFile { get; set; }
+        public string Description { get; set; }
     }
 
     public class DuplicateMacro
@@ -330,7 +333,7 @@ namespace Calcpad.Highlighter.ContentResolution
         /// Functions that use command blocks ($Inline, $Block, $While).
         /// Key is function name, value is the command block info.
         /// </summary>
-        public Dictionary<string, CommandBlockInfo> CommandBlockFunctions { get; set; } = new(System.StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, CommandBlockInfo> CommandBlockFunctions { get; set; } = new(System.StringComparer.Ordinal);
 
         /// <summary>
         /// Subsequent = assignments to already-defined variables/functions (name, line, column)
@@ -368,7 +371,7 @@ namespace Calcpad.Highlighter.ContentResolution
         /// Positions are mapped to original source lines with include file info.
         /// Used for go-to-definition and find-all-occurrences features.
         /// </summary>
-        public Dictionary<string, List<SymbolLocation>> FunctionIndex { get; set; } = new(System.StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, List<SymbolLocation>> FunctionIndex { get; set; } = new(System.StringComparer.Ordinal);
 
         /// <summary>
         /// Index of all macro occurrences (definitions and call sites) grouped by name.

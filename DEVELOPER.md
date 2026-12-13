@@ -1,5 +1,13 @@
 # Developer Documentation for CalcpadCE
 
+## Engine and linter tests
+
+Run `dotnet test Calcpad.Tests/Calcpad.Tests.csproj` from the repository root.
+The test project copies the highlighter fixtures alongside the test assembly;
+the linter fixture looks there, not in the source tree. Run
+`dotnet test Calcpad.Server.Tests/Calcpad.Server.Tests.csproj` separately
+for the hosted-engine API and output tests.
+
 ## Adding a New Example `.cpd` to the Documentation
 
 Put new `.cpd` examples in a suitable directory under `Examples/`.

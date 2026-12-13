@@ -531,10 +531,10 @@ namespace Calcpad.Core
                 throw new MathParserException(signature.Error);
             var source = signature is null ? exprString :
                 string.Concat(expression[..signature.Start], string.Join("; ", signature.Parameters), expression[signature.End..]);
-            var argumentNames = _hasNamedArguments ? new Dictionary<int, string[]>() : null;
-            var rewritten = RewriteFunctionCallKeywordArgs(source, argumentNames: argumentNames);
+            var callArguments = _hasNamedArguments ? new Dictionary<int, ArgumentDisplay[]>() : null;
+            var rewritten = RewriteFunctionCallKeywordArgs(source, callArguments: callArguments);
             var input = _input.GetInput(ReferenceEquals(rewritten, exprString) ? expression : rewritten.AsSpan(),
-                allowAssignment, argumentNames);
+                allowAssignment, callArguments);
             new SyntaxAnalyser(_functions).Check(input, IsCalculation && IsEnabled, out var isFunctionDefinition);
             _input.OrderOperators(input, isFunctionDefinition || _isSolver > 0 || IsPlotting, _assignmentIndex);
             if (isFunctionDefinition)
@@ -857,10 +857,10 @@ namespace Calcpad.Core
         }
 
         /// <summary>
-        /// Rewrites calls for evaluation and records display labels by opening-parenthesis offset.
+        /// Rewrites calls for evaluation and records supplied and defaulted arguments by opening-parenthesis offset.
         /// </summary>
         private string RewriteFunctionCallKeywordArgs(string expression, bool keywordOnly = false,
-            Dictionary<int, string[]> argumentNames = null)
+            Dictionary<int, ArgumentDisplay[]> callArguments = null)
         {
             if (keywordOnly ? !_hasKeywordOnlyParameters : !_hasNamedArguments)
                 return expression;
@@ -945,14 +945,11 @@ namespace Calcpad.Core
                     string[] labels;
                     if (function.KeywordOnlyStart is int keywordOnlyStart)
                     {
-                        labels = argumentNames is null ? null : new string[function.ParameterCount];
+                        labels = callArguments is null ? null : new string[function.ParameterCount];
                         var error = KeywordOnlyArguments.Bind(name, args, function.ParameterCount,
                             keywordOnlyStart, function.ParameterName, function.DefaultExpressions, out values, labels);
                         if (error is not null)
                             throw new MathParserException(error);
-                        if (labels is not null)
-                            for (int i = keywordOnlyStart; i < labels.Length; ++i)
-                                labels[i] = function.ParameterName(i);
                     }
                     else if (!TryResolveKeywordArgs(function, name, args, out values, out labels))
                     {
@@ -961,14 +958,19 @@ namespace Calcpad.Core
                     }
 
                     rewritten.Append(name);
-                    if (labels is not null)
-                        argumentNames?.Add(rewritten.Length, labels);
+                    var display = callArguments is not null ? new ArgumentDisplay[values.Length] : null;
+                    if (display is not null)
+                        callArguments.Add(rewritten.Length, display);
+
                     rewritten.Append('(');
                     for (int i = 0; i < values.Length; ++i)
                     {
                         if (i > 0)
                             rewritten.Append("; ");
-                        if (values[i] is string value)
+                        var value = values[i];
+                        if (display is not null)
+                            display[i] = new ArgumentDisplay(labels?[i], value is null);
+                        if (value is not null)
                             Rewrite(value);
                         else if (strict)
                         {

@@ -55,6 +55,14 @@ namespace Calcpad.Highlighter.Linter.Validators.Stage3
             using (doc)
             {
                 var root = doc.RootElement;
+                if (root.TryGetProperty("returnType", out var returnProp) &&
+                    returnProp.ValueKind == JsonValueKind.String &&
+                    returnProp.GetString() is { Length: > 0 } returnType &&
+                    !DefinitionMetadata.ValidFunctionParamTypes.Contains(returnType))
+                {
+                    result.AddWarning(lineIndex, token.Column, token.Column + token.Length, "CPD-3416",
+                        "'" + returnType + "' is not a valid returnType. Expected value, vector, matrix, or any");
+                }
 
                 if (!root.TryGetProperty("paramTypes", out var typesProp) || typesProp.ValueKind != JsonValueKind.Array)
                     return;

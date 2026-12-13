@@ -121,7 +121,7 @@ namespace Calcpad.Highlighter.ContentResolution
             foreach (var name in tokenizerResult.DefinedVariables.Keys) variables.Add(name);
 
             var functionsWithParams = tokenizerResult.FunctionDefinitions;
-            var functions = new Dictionary<string, FunctionInfo>(StringComparer.OrdinalIgnoreCase);
+            var functions = new Dictionary<string, FunctionInfo>(StringComparer.Ordinal);
             foreach (var f in functionsWithParams)
             {
                 int requiredCount;
@@ -211,7 +211,8 @@ namespace Calcpad.Highlighter.ContentResolution
             // Register custom units first (they can be used in expressions)
             foreach (var unit in customUnits)
             {
-                typeTracker.RegisterCustomUnit(unit.Name, unit.Definition, unit.LineNumber, 0, unit.Source);
+                var unitInfo = typeTracker.RegisterCustomUnit(unit.Name, unit.Definition, unit.LineNumber, 0, unit.Source);
+                unitInfo.Description = unit.Description;
             }
 
             // Register functions
@@ -240,6 +241,8 @@ namespace Calcpad.Highlighter.ContentResolution
                 info.Description = func.Description;
                 info.ParamTypes = func.ParamTypes;
                 info.ParamDescriptions = func.ParamDescriptions;
+                if (DefinitionMetadata.ParseFunctionReturnType(func.ReturnType) is CalcpadType returnType)
+                    info.ReturnType = returnType;
             }
 
             // Register macros
@@ -506,7 +509,7 @@ namespace Calcpad.Highlighter.ContentResolution
             Dictionary<int, int> stage1ToOriginalMap,
             Dictionary<int, List<LineContinuationSegment>> lineContinuationSegments)
         {
-            var index = new Dictionary<string, List<SymbolLocation>>(StringComparer.OrdinalIgnoreCase);
+            var index = new Dictionary<string, List<SymbolLocation>>(StringComparer.Ordinal);
 
             if (userDefinedFunctions.Count == 0)
                 return index;

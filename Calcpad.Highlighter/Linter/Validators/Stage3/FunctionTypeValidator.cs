@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using Calcpad.Highlighter.Linter.Constants;
 using Calcpad.Highlighter.Linter.Helpers;
 using Calcpad.Highlighter.Linter.Models;
-using Calcpad.Highlighter.Snippets.Models;
 using Calcpad.Highlighter.Tokenizer.Models;
 
 namespace Calcpad.Highlighter.Linter.Validators.Stage3
@@ -194,16 +193,7 @@ namespace Calcpad.Highlighter.Linter.Validators.Stage3
                     if (string.IsNullOrEmpty(parameters[i].Trim()))
                         continue;
 
-                    var expectedType = sig.GetParameterType(i);
-
-                    // Any and Various always match
-                    if (expectedType == ParameterType.Any || expectedType == ParameterType.Various)
-                    {
-                        matchScore++;
-                        continue;
-                    }
-
-                    if (FunctionSignature.IsTypeCompatible(expectedType, actualTypes[i]))
+                    if (sig.IsArgumentCompatible(i, actualTypes[i]))
                     {
                         matchScore++;
                     }
@@ -232,14 +222,10 @@ namespace Calcpad.Highlighter.Linter.Validators.Stage3
                 if (string.IsNullOrEmpty(param))
                     continue;
 
-                var expectedType = bestMatch.GetParameterType(i);
-                if (expectedType == ParameterType.Any || expectedType == ParameterType.Various)
-                    continue;
-
-                if (!FunctionSignature.IsTypeCompatible(expectedType, actualTypes[i]))
+                if (!bestMatch.IsArgumentCompatible(i, actualTypes[i]))
                 {
                     var endCol = ParsingHelpers.FindClosingParen(line, token.Column + token.Length);
-                    var expectedName = FunctionSignature.GetTypeName(expectedType);
+                    var expectedName = FunctionSignature.GetTypeName(bestMatch.GetParameterType(i));
                     var actualName = GetCalcpadTypeName(actualTypes[i]);
                     result.AddWarning(stage3Line, token.Column, endCol, "CPD-3309",
                         "'" + funcName + "' parameter " + (i + 1) + " expects " + expectedName + " but got " + actualName);
