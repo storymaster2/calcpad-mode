@@ -210,11 +210,13 @@ namespace Calcpad.Highlighter.Tokenizer
                 else if (_lintDefIsFunction)
                 {
                     var funcParams = _lintDefFunctionParams ?? new List<string>();
+                    var signature = KeywordOnlyArguments.ReadSignature(_lintDefLineText, _lintDefLineText.IndexOf('('));
                     var funcDef = new FunctionDefinition
                     {
                         Name = _lintDefName,
                         Params = funcParams,
                         Defaults = ExtractFunctionParamDefaults(_lintDefLineText, funcParams),
+                        KeywordOnlyStart = signature?.Error is null ? signature?.KeywordOnlyStart : null,
                         LineNumber = _lintDefNameLine,
                         Source = sourceInfo.Source,
                         SourceFile = sourceInfo.SourceFile,
@@ -333,6 +335,8 @@ namespace Calcpad.Highlighter.Tokenizer
             void AddSeg(ReadOnlySpan<char> seg)
             {
                 seg = seg.Trim();
+                if (seg.SequenceEqual("*"))
+                    return;
                 int eqIdx = -1, dd = 0;
                 for (int j = 0; j < seg.Length; j++)
                 {

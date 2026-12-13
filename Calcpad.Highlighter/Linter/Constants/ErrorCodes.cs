@@ -43,6 +43,7 @@ namespace Calcpad.Highlighter.Linter.Constants
             ["CPD-3206"] = "Variable name conflicts with built-in unit",
             ["CPD-3207"] = "Variable name conflicts with built-in constant",
             ["CPD-3208"] = "Function must have at least one parameter",
+            ["CPD-3216"] = "Invalid keyword-only separator",
             ["CPD-3215"] = "Required parameter after optional parameter in function definition",
 
             // Stage 3: Usage (CPD-33xx)
@@ -60,6 +61,7 @@ namespace Calcpad.Highlighter.Linter.Constants
             ["CPD-3312"] = "Unused variable",
             ["CPD-3313"] = "Unused function",
             ["CPD-3314"] = "Unknown keyword argument",
+            ["CPD-3316"] = "Invalid keyword-only function call",
             ["CPD-3315"] = "Unknown keyword argument in function call",
 
             // Stage 3: Semantic (CPD-34xx)

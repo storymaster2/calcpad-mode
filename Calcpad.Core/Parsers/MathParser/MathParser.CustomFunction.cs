@@ -23,6 +23,7 @@ namespace Calcpad.Core
             /// Null array = all parameters are required.
             /// </summary>
             internal string[] DefaultExpressions { get; set; }
+            internal int? KeywordOnlyStart { get; set; }
 
             /// <summary>
             /// Number of required parameters (those without defaults).

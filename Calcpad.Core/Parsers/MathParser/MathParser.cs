@@ -23,7 +23,8 @@ namespace Calcpad.Core
         private Token[] _rpn;
         private readonly List<SolverBlock> _solveBlocks = [];
         private readonly Container<CustomFunction> _functions = new();
-        private bool _hasOptionalParams;
+        private bool _hasNamedArguments;
+        private bool _hasKeywordOnlyParameters;
         private readonly Dictionary<string, Variable> _variables = new(StringComparer.Ordinal);
         private readonly Dictionary<string, Unit> _units = new(StringComparer.Ordinal);
         private readonly Input _input;
@@ -522,7 +523,15 @@ namespace Calcpad.Core
             _functionDefinitionIndex = -1;
             // Rewrite keyword args at call sites before tokenization: "f(3; y=4)" → "f(3; 4)"
             var exprString = expression.ToString();
-            var rewritten = RewriteFunctionCallKeywordArgs(exprString);
+            var open = expression.IndexOf('(');
+            var signature = allowAssignment && open > 0 && Validator.IsVariable(expression[..open].Trim().ToString())
+                ? KeywordOnlyArguments.ReadSignature(expression, open)
+                : null;
+            if (signature?.Error is not null)
+                throw new MathParserException(signature.Error);
+            var source = signature is null ? exprString :
+                string.Concat(expression[..signature.Start], string.Join("; ", signature.Parameters), expression[signature.End..]);
+            var rewritten = RewriteFunctionCallKeywordArgs(source);
             var input = _input.GetInput(ReferenceEquals(rewritten, exprString) ? expression : rewritten.AsSpan(), allowAssignment);
             new SyntaxAnalyser(_functions).Check(input, IsCalculation && IsEnabled, out var isFunctionDefinition);
             _input.OrderOperators(input, isFunctionDefinition || _isSolver > 0 || IsPlotting, _assignmentIndex);
@@ -532,7 +541,7 @@ namespace Calcpad.Core
                     throw Exceptions.FunctionDefinitionInSolver();
 
                 _rpn = null;
-                AddFunction(input, exprString);
+                AddFunction(input, exprString, signature?.KeywordOnlyStart);
             }
             else
                 _rpn = Input.GetRpn(input);
@@ -659,7 +668,7 @@ namespace Calcpad.Core
                 throw Exceptions.ResultNotReal(Core.Complex.Format(value.Complex, _settings.Decimals, Phasor, OutputWriter.OutputFormat.Text));
         }
 
-        private void AddFunction(Queue<Token> input, string rawExpression)
+        private void AddFunction(Queue<Token> input, string rawExpression, int? keywordOnlyStart)
         {
             var t = input.Dequeue();
             var parameters = new List<string>(2);
@@ -730,11 +739,11 @@ namespace Calcpad.Core
 
 
                         cf.AddParameters(parameters);
-                        if (hasDefaults)
-                        {
-                            cf.DefaultExpressions = defaults.ToArray();
-                            _hasOptionalParams = true;
-                        }
+                        if (hasDefaults || keywordOnlyStart.HasValue || cf.KeywordOnlyStart.HasValue)
+                            cf.DefaultExpressions = hasDefaults ? defaults.ToArray() : null;
+                        cf.KeywordOnlyStart = keywordOnlyStart;
+                        _hasNamedArguments |= hasDefaults || keywordOnlyStart.HasValue;
+                        _hasKeywordOnlyParameters |= keywordOnlyStart.HasValue;
                         cf.Rpn = rpn;
                         try
                         {
@@ -850,9 +859,10 @@ namespace Calcpad.Core
         /// "f(3; y=4)" → "f(3; 4)" and "f(3)" → "f(3; 0)" when f has optional params.
         /// Returns the same string object if no changes are made.
         /// </summary>
-        private string RewriteFunctionCallKeywordArgs(string expression)
+        private string RewriteFunctionCallKeywordArgs(string expression, bool keywordOnly = false,
+            HashSet<(int Function, int Parameter)> activeDefaults = null)
         {
-            if (!_hasOptionalParams)
+            if (keywordOnly ? !_hasKeywordOnlyParameters : !_hasNamedArguments)
                 return expression;
 
             var sb = new StringBuilder();
@@ -876,7 +886,7 @@ namespace Calcpad.Core
 
                 // Find next identifier start
                 int nameStart = pos;
-                while (pos < expression.Length && (char.IsLetterOrDigit(expression[pos]) || expression[pos] == '_'))
+                while (pos < expression.Length && Validator.IsVarChar(expression[pos]) && expression[pos] != DecimalSymbol)
                     pos++;
 
                 if (pos == nameStart)
@@ -887,7 +897,10 @@ namespace Calcpad.Core
                 }
 
                 var name = expression[nameStart..pos];
-                if (pos >= expression.Length || expression[pos] != '(')
+                int openParen = pos;
+                while (openParen < expression.Length && Validator.IsWhiteSpace(expression[openParen]))
+                    ++openParen;
+                if (openParen >= expression.Length || expression[openParen] != '(')
                 {
                     sb.Append(name);
                     continue;
@@ -901,20 +914,14 @@ namespace Calcpad.Core
                     continue;
                 }
                 var cf = _functions[idx];
-                if (cf.DefaultExpressions == null)
+                if (!cf.KeywordOnlyStart.HasValue && (keywordOnly || cf.DefaultExpressions == null || openParen != pos))
                 {
                     sb.Append(name);
                     continue;
                 }
 
-                int openParen = pos;
                 // Check if this is a definition: nameStart == 0 (or only whitespace before) and after ')' there is '='
-                int depth = 1, closeParen = -1;
-                for (int i = openParen + 1; i < expression.Length && depth > 0; i++)
-                {
-                    if (expression[i] == '(') depth++;
-                    else if (expression[i] == ')') { depth--; if (depth == 0) { closeParen = i; break; } }
-                }
+                int closeParen = KeywordOnlyArguments.ClosingParen(expression, openParen);
                 if (closeParen < 0)
                 {
                     sb.Append(name);
@@ -926,17 +933,42 @@ namespace Calcpad.Core
                 if (isAtStart)
                 {
                     int afterClose = closeParen + 1;
-                    while (afterClose < expression.Length && expression[afterClose] == ' ') afterClose++;
+                    while (afterClose < expression.Length && char.IsWhiteSpace(expression[afterClose])) afterClose++;
                     if (afterClose < expression.Length && expression[afterClose] == '=')
                     {
-                        // This is a redefinition like f(x; y=0) = body — don't rewrite
-                        sb.Append(name);
+                        // Rewrite calls in the body, not expressions in the declaration.
+                        sb.Append(expression.AsSpan(nameStart, closeParen + 1 - nameStart));
+                        pos = closeParen + 1;
                         continue;
                     }
                 }
 
-                var argsText = expression[(openParen + 1)..closeParen];
-                if (TryResolveKeywordArgs(cf, name, argsText, out var resolvedArgs))
+                var originalArgs = expression[(openParen + 1)..closeParen];
+                var argsText = RewriteFunctionCallKeywordArgs(originalArgs, keywordOnly, activeDefaults);
+                string resolvedArgs;
+                if (cf.KeywordOnlyStart is int keywordOnlyStart)
+                {
+                    var error = KeywordOnlyArguments.Bind(name, argsText, cf.ParameterCount,
+                        keywordOnlyStart, cf.ParameterName, cf.DefaultExpressions, out var values);
+                    if (error is not null)
+                        throw new MathParserException(error);
+                    for (int i = 0; i < values.Length; ++i)
+                    {
+                        if (values[i] is not null)
+                            continue;
+                        activeDefaults ??= new();
+                        var defaultKey = (idx, i);
+                        if (!activeDefaults.Add(defaultKey))
+                            throw new MathParserException($"Circular default for parameter '{cf.ParameterName(i)}' in '{name}'.");
+                        values[i] = RewriteFunctionCallKeywordArgs(cf.DefaultExpressions[i], keywordOnly, activeDefaults);
+                        activeDefaults.Remove(defaultKey);
+                    }
+                    resolvedArgs = string.Join("; ", values);
+                }
+                else if (!TryResolveKeywordArgs(cf, name, argsText, out resolvedArgs))
+                    resolvedArgs = ReferenceEquals(argsText, originalArgs) ? null : argsText;
+
+                if (resolvedArgs is not null)
                 {
                     sb.Append(name).Append('(').Append(resolvedArgs).Append(')');
                     pos = closeParen + 1;
@@ -1000,7 +1032,7 @@ namespace Calcpad.Core
             // Handles optional whitespace around '=': "x=5", "x = 5"
             var trimmed = arg.Trim();
             int i = 0;
-            while (i < trimmed.Length && (char.IsLetterOrDigit(trimmed[i]) || trimmed[i] == '_')) i++;
+            while (i < trimmed.Length && Validator.IsVarChar(trimmed[i])) i++;
             if (i > 0)
             {
                 var potentialName = trimmed[..i];
@@ -1066,7 +1098,7 @@ namespace Calcpad.Core
             if (!IsEnabled)
                 return null;
 
-            var input = _input.GetInput(expression, false);
+            var input = _input.GetInput(RewriteFunctionCallKeywordArgs(expression, keywordOnly: true), false);
             new SyntaxAnalyser(_functions).Check(input, IsEnabled, out _);
             _input.OrderOperators(input, true, 0);
             var rpn = Input.GetRpn(input);

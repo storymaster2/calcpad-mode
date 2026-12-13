@@ -21,11 +21,13 @@ public class WorksheetBlockTests
         demo(10)
         """;
 
-    [Fact]
-    public async Task PreviewRendersTheDefinitionAndDoesNotTraceTheCall()
+    [Theory]
+    [InlineData("demo(10)")]
+    [InlineData("demo(f\u2032_c = 10)")]
+    public async Task PreviewRendersTheDefinitionAndDoesNotTraceTheCall(string call)
     {
         var service = new CalcpadService();
-        var html = await service.ConvertAsync(Module);
+        var html = await service.ConvertAsync(Module.Replace("demo(10)", call));
 
         Assert.DoesNotContain("class=\"err\"", html);
         Assert.Contains("Concrete strength", html);

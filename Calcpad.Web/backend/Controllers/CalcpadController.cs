@@ -739,7 +739,8 @@ namespace Calcpad.Server.Controllers
                             Description = f.Description,
                             ParamTypes = f.ParamTypes,
                             ParamDescriptions = f.ParamDescriptions,
-                            Defaults = f.Defaults
+                            Defaults = f.Defaults,
+                            KeywordOnlyStart = f.KeywordOnlyStart
                         };
                     }).ToList(),
 
@@ -1319,6 +1320,7 @@ namespace Calcpad.Server.Controllers
 
     public class FunctionDefinitionDto
     {
+        public int? KeywordOnlyStart { get; set; }
         /// <summary>Function name</summary>
         public string Name { get; set; } = string.Empty;
 

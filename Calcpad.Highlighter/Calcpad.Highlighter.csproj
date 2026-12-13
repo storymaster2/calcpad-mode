@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <Compile Include="..\Calcpad.Core\Parsers\WorksheetBlock.cs" Link="Parsing\WorksheetBlock.cs" />
+    <Compile Include="..\Calcpad.Core\Parsers\KeywordOnlyArguments.cs" Link="Parsing\KeywordOnlyArguments.cs" />
     <!-- Exclude sample files that have external dependencies -->
     <Compile Remove="Samples\**" />
     <!-- Exclude test files from compilation -->

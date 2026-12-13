@@ -1,4 +1,5 @@
 using System;
+using Calcpad.Core;
 using Calcpad.Highlighter.Linter.Constants;
 using Calcpad.Highlighter.Linter.Helpers;
 using Calcpad.Highlighter.Linter.Models;
@@ -56,6 +57,13 @@ namespace Calcpad.Highlighter.Linter.Validators.Stage3
                 if (LineParser.IsDirectiveLine(trimmed))
                     continue;
 
+                var signature = KeywordOnlyArguments.ReadSignature(trimmed, trimmed.IndexOf('('));
+                if (signature?.Error is not null)
+                {
+                    result.AddError(i, 0, line.Length, "CPD-3216", signature.Error);
+                    continue;
+                }
+
                 // Check for function definitions
                 var funcMatch = CalcpadPatterns.FunctionDefinition.Match(trimmed);
                 if (funcMatch.Success)
@@ -81,6 +89,7 @@ namespace Calcpad.Highlighter.Linter.Validators.Stage3
                         foreach (var paramPart in paramParts)
                         {
                             if (string.IsNullOrWhiteSpace(paramPart)) continue;
+                            if (paramPart.Trim() == "*") break;
                             int eqIdx = FindFirstEqualsAtDepth0(paramPart);
                             if (eqIdx >= 0)
                                 seenOptional = true;

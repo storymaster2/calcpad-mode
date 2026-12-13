@@ -12,7 +12,7 @@ Define default values with `=` in the parameter list. Default expressions are st
 f(x; y = 0; z = 1kg) = x * y + z
 ```
 
-Required parameters must appear before optional ones.
+In the positional section, put required parameters before optional ones. This order does not apply after the keyword-only separator.
 
 ## Function keyword argument calls
 
@@ -26,7 +26,30 @@ f(x = 5; z = 2; y = 3)  ' all keyword, any order
 f(5; z = 2)             ' x=5 (positional), y=0 (default), z=2 (keyword)
 ```
 
+Keyword names can contain the same characters as declared parameters, including the Unicode prime (′, U+2032): `f(f′_c = 3000psi)`. The ASCII apostrophe remains a comment delimiter.
+
 Rewriting happens before tokenization: `f(5; z = 2)` becomes `f(5; 0; 2)` for the evaluator.
+
+## Keyword-only function parameters
+
+Put a bare `*` between semicolons in a custom function definition. Everything
+after it must be passed by name. An `= default` still makes that parameter
+optional; otherwise the caller must supply it. Put `*` first to require
+keywords for all parameters.
+
+```text
+f(x; *; y; z = 2) = x + y + z
+
+f(1; y = 3)                 ' uses z = 2
+f(z = 4; y = 3; x = 1)      ' named arguments may be in any order
+f(1; 3)                     ' error: y must be passed by name
+f(1)                        ' error: missing required keyword y
+```
+
+For a signature with `*`, the engine also rejects positional arguments after
+keywords, duplicate or unknown keywords, and missing argument values. The
+separator applies to custom expression and command-block functions, not
+built-ins or macros. Signatures without a separator keep their prior behavior.
 
 ## Macro optional parameters
 
@@ -54,7 +77,7 @@ calc$(1; c$ = 7)              ' positional then keyword
 
 ## Rules for mixing positional and keyword arguments
 
-1. Required parameters must appear before optional parameters **in the definition**
+1. In the positional section of a definition, put required parameters before optional ones.
 2. Positional arguments must appear before keyword arguments **in a call**
 3. Each parameter can only be supplied once (duplicate → error)
 4. Missing required arguments → error

@@ -65,6 +65,7 @@ namespace Calcpad.Highlighter.ContentResolution
         /// Null list = all parameters are required.
         /// </summary>
         public List<string> Defaults { get; set; }
+        public int? KeywordOnlyStart { get; set; }
 
         /// <summary>User-provided description from a metadata comment on the preceding line.</summary>
         public string Description { get; set; }
@@ -153,6 +154,8 @@ namespace Calcpad.Highlighter.ContentResolution
 
     public class FunctionInfo
     {
+        public int? KeywordOnlyStart { get; set; }
+        public List<string> Defaults { get; set; }
         public int LineNumber { get; set; }
         public int ParamCount { get; set; }
 

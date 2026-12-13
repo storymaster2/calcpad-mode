@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Calcpad.Core;
 using Calcpad.Highlighter.ContentResolution;
 using Calcpad.Highlighter.Linter.Constants;
 using Calcpad.Highlighter.Linter.Helpers;
@@ -586,6 +587,26 @@ namespace Calcpad.Highlighter.Linter.Validators.Stage3
                         var (found, paramsStr) = ParsingHelpers.ExtractParamsString(line, token.Column + token.Length);
                         if (found)
                         {
+                            if (funcInfo.KeywordOnlyStart is int keywordOnlyStart)
+                            {
+                                var open = token.Column + token.Length;
+                                while (open < line.Length && char.IsWhiteSpace(line[open])) ++open;
+                                var close = KeywordOnlyArguments.ClosingParen(line, open);
+                                if (close >= 0 && line.AsSpan(0, token.Column).Trim().IsEmpty &&
+                                    line.AsSpan(close + 1).TrimStart().StartsWith("="))
+                                    continue;
+
+                                var error = KeywordOnlyArguments.Bind(funcName, paramsStr, funcInfo.ParamCount,
+                                    keywordOnlyStart, index => funcInfo.ParamNames[index], funcInfo.Defaults, out _);
+                                if (error is not null)
+                                {
+                                    var end = ParsingHelpers.FindClosingParen(line, token.Column + token.Length);
+                                    result.AddError(i, token.Column, Math.Max(token.Column + token.Length, end),
+                                        "CPD-3316", error);
+                                }
+                                continue;
+                            }
+
                             var argList = ParameterParser.ParseParameters(paramsStr);
                             // Filter out empty-only result (zero args case)
                             if (argList.Count == 1 && argList[0].Length == 0)

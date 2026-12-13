@@ -232,6 +232,8 @@ export interface MacroDefinition {
 export interface FunctionDefinition {
     name: string;
     parameters: string[];
+    /** Index of the first keyword-only parameter; absent for ordinary signatures. */
+    keywordOnlyStart?: number | null;
     expression?: string;
     returnType: string;
     returnTypeId: number;

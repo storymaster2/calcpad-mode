@@ -87,7 +87,9 @@ function buildMacroMarkdown(macro: MacroDefinition): string {
 
 function buildFunctionMarkdown(func: FunctionDefinition): string {
     const out: string[] = [];
-    const paramStr = func.parameters.length > 0 ? `(${func.parameters.join('; ')})` : '()';
+    const parameters = [...func.parameters];
+    if (func.keywordOnlyStart != null) parameters.splice(func.keywordOnlyStart, 0, '*');
+    const paramStr = '(' + parameters.join('; ') + ')';
     out.push('```calcpad\n' + func.name + paramStr + '\n```');
 
     if (func.source !== 'local' && func.sourceFile) {

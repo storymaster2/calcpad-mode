@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using Calcpad.Core;
 using Calcpad.Highlighter.Linter.Helpers;
 using Calcpad.Highlighter.Linter.Models;
 using Calcpad.Highlighter.Parsing;
@@ -139,6 +140,8 @@ namespace Calcpad.Highlighter.ContentResolution
                     LineNumber = f.LineNumber,
                     ParamCount = f.Params?.Count ?? 0,
                     RequiredParamCount = requiredCount,
+                    KeywordOnlyStart = f.KeywordOnlyStart,
+                    Defaults = f.Defaults,
                     ParamNames = f.Params ?? new List<string>()
                 };
             }
@@ -154,7 +157,7 @@ namespace Calcpad.Highlighter.ContentResolution
             PopulateTypeTracker(typeTracker, variablesWithDefs, functionsWithParams, stage2.MacroDefinitions, customUnits);
 
             // Collect variable assignments and usages from Lint-mode tokens for usage analysis
-            var (variableAssignments, variableUsages) = CollectVariableAssignmentsAndUsages(tokenizerResult, lines);
+            var (variableAssignments, variableUsages) = CollectVariableAssignmentsAndUsages(tokenizerResult, lines, functions);
 
             // Build variable index with source file info and original line mapping
             var variableIndex = BuildVariableIndex(
@@ -288,11 +291,14 @@ namespace Calcpad.Highlighter.ContentResolution
         /// </summary>
         private static (List<(string Name, int Line, int Column, int Length)> Assignments,
                          List<(string Name, int Line, int Column)> Usages)
-            CollectVariableAssignmentsAndUsages(TokenizerResult tokenizerResult, List<string> lines)
+            CollectVariableAssignmentsAndUsages(TokenizerResult tokenizerResult, List<string> lines,
+                Dictionary<string, FunctionInfo> functions)
         {
             var assignments = new List<(string, int, int, int)>();
             var usages = new List<(string, int, int)>();
             var assignmentPositions = new HashSet<(int Line, int Column)>();
+            var keywordNames = new HashSet<(int Line, int Column)>();
+            var keywordEquals = new HashSet<int>();
 
             // First pass: identify assignment targets per line
             foreach (var lineEntry in tokenizerResult.TokensByLine)
@@ -307,12 +313,37 @@ namespace Calcpad.Highlighter.ContentResolution
                 if (LineParser.ShouldSkipLine(line) || LineParser.IsDirectiveLine(line.Trim()))
                     continue;
 
+                keywordEquals.Clear();
+                foreach (var function in tokens)
+                {
+                    if (function.Type != TokenType.Function ||
+                        !functions.TryGetValue(function.Text, out var info) || !info.KeywordOnlyStart.HasValue)
+                        continue;
+                    int open = function.Column + function.Length;
+                    while (open < line.Length && char.IsWhiteSpace(line[open])) ++open;
+                    if (open >= line.Length || line[open] != '(')
+                        continue;
+                    int close = KeywordOnlyArguments.ClosingParen(line, open);
+                    if (close < 0 || (line.AsSpan(0, function.Column).Trim().IsEmpty &&
+                        line.AsSpan(close + 1).TrimStart().StartsWith("=")))
+                        continue;
+                    int start = open + 1;
+                    foreach (var keyword in KeywordOnlyArguments.KeywordOffsets(line.AsSpan(start, close - start)))
+                    {
+                        keywordNames.Add((lineNumber, start + keyword.Name));
+                        keywordEquals.Add(start + keyword.EqualsSign);
+                    }
+                }
+
                 // Find first Variable token on the line
                 Token? firstVar = null;
 
                 for (int t = 0; t < tokens.Count; t++)
                 {
                     var token = tokens[t];
+
+                    if (keywordNames.Contains((lineNumber, token.Column)) || keywordEquals.Contains(token.Column))
+                        continue;
 
                     if (firstVar == null && (token.Type == TokenType.Variable || token.Type == TokenType.StringVariable || token.Type == TokenType.StringTable))
                         firstVar = token;
@@ -355,7 +386,8 @@ namespace Calcpad.Highlighter.ContentResolution
                 if (token.Type != TokenType.Variable && token.Type != TokenType.StringVariable && token.Type != TokenType.StringTable)
                     continue;
 
-                if (assignmentPositions.Contains((token.Line, token.Column)))
+                if (assignmentPositions.Contains((token.Line, token.Column)) ||
+                    keywordNames.Contains((token.Line, token.Column)))
                     continue;
 
                 usages.Add((token.Text, token.Line, token.Column));
