@@ -51,6 +51,10 @@ keywords, duplicate or unknown keywords, and missing argument values. The
 separator applies to custom expression and command-block functions, not
 built-ins or macros. Signatures without a separator keep their prior behavior.
 
+Rendered calls label arguments supplied by name, plus all keyword-only
+parameters, including any defaults used for those parameters. Ordinary
+positional arguments and their defaults stay unlabeled.
+
 ## Macro optional parameters
 
 Macros use the `$` suffix on names and parameters. Defaults are raw text substituted into the macro body:

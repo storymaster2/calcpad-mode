@@ -91,7 +91,7 @@ namespace Calcpad.Core
 
         internal static string Bind(string function, ReadOnlySpan<char> text, int count,
             int keywordOnlyStart, Func<int, string> parameterName, IReadOnlyList<string> defaults,
-            out string[] values)
+            out string[] values, string[] labels = null)
         {
             values = new string[count];
             int positionalCount = 0;
@@ -113,6 +113,8 @@ namespace Calcpad.Core
                     if (index == count)
                         return $"Function '{function}' has no parameter named '{name}'.";
                     value = argument[(equals + 1)..].TrimStart();
+                    if (labels is not null)
+                        labels[index] = parameterName(index);
                 }
                 else
                 {

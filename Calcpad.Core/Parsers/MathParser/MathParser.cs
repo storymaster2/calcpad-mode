@@ -531,8 +531,10 @@ namespace Calcpad.Core
                 throw new MathParserException(signature.Error);
             var source = signature is null ? exprString :
                 string.Concat(expression[..signature.Start], string.Join("; ", signature.Parameters), expression[signature.End..]);
-            var rewritten = RewriteFunctionCallKeywordArgs(source);
-            var input = _input.GetInput(ReferenceEquals(rewritten, exprString) ? expression : rewritten.AsSpan(), allowAssignment);
+            var argumentNames = _hasNamedArguments ? new Dictionary<int, string[]>() : null;
+            var rewritten = RewriteFunctionCallKeywordArgs(source, argumentNames: argumentNames);
+            var input = _input.GetInput(ReferenceEquals(rewritten, exprString) ? expression : rewritten.AsSpan(),
+                allowAssignment, argumentNames);
             new SyntaxAnalyser(_functions).Check(input, IsCalculation && IsEnabled, out var isFunctionDefinition);
             _input.OrderOperators(input, isFunctionDefinition || _isSolver > 0 || IsPlotting, _assignmentIndex);
             if (isFunctionDefinition)
@@ -855,174 +857,176 @@ namespace Calcpad.Core
         }
 
         /// <summary>
-        /// Rewrites keyword argument calls at the text level before tokenization.
-        /// "f(3; y=4)" → "f(3; 4)" and "f(3)" → "f(3; 0)" when f has optional params.
-        /// Returns the same string object if no changes are made.
+        /// Rewrites calls for evaluation and records display labels by opening-parenthesis offset.
         /// </summary>
         private string RewriteFunctionCallKeywordArgs(string expression, bool keywordOnly = false,
-            HashSet<(int Function, int Parameter)> activeDefaults = null)
+            Dictionary<int, string[]> argumentNames = null)
         {
             if (keywordOnly ? !_hasKeywordOnlyParameters : !_hasNamedArguments)
                 return expression;
 
-            var sb = new StringBuilder();
-            int pos = 0;
+            var rewritten = new StringBuilder();
+            HashSet<(int Function, int Parameter)> activeDefaults = null;
             bool changed = false;
-            while (pos < expression.Length)
+            Rewrite(expression);
+            return changed ? rewritten.ToString() : expression;
+
+            void Rewrite(string text)
             {
-                // Block statements are rewritten separately when they are parsed.
-                if (expression[pos] == '$')
+                int pos = 0;
+                while (pos < text.Length)
                 {
-                    var brace = WorksheetBlock.OpeningBraceAt(expression, pos);
-                    if (brace >= 0)
+                    // Block statements are rewritten separately when they are parsed.
+                    if (text[pos] == '$')
                     {
-                        var end = WorksheetBlock.ClosingBrace(expression, brace);
-                        end = end < 0 ? expression.Length : end + 1;
-                        sb.Append(expression.AsSpan(pos, end - pos));
-                        pos = end;
+                        var brace = WorksheetBlock.OpeningBraceAt(text, pos);
+                        if (brace >= 0)
+                        {
+                            var end = WorksheetBlock.ClosingBrace(text, brace);
+                            end = end < 0 ? text.Length : end + 1;
+                            rewritten.Append(text.AsSpan(pos, end - pos));
+                            pos = end;
+                            continue;
+                        }
+                    }
+
+                    int nameStart = pos;
+                    while (pos < text.Length && Validator.IsVarChar(text[pos]) && text[pos] != DecimalSymbol)
+                        ++pos;
+
+                    if (pos == nameStart)
+                    {
+                        rewritten.Append(text[pos++]);
                         continue;
                     }
-                }
 
-                // Find next identifier start
-                int nameStart = pos;
-                while (pos < expression.Length && Validator.IsVarChar(expression[pos]) && expression[pos] != DecimalSymbol)
-                    pos++;
-
-                if (pos == nameStart)
-                {
-                    // Not an identifier character — copy and advance
-                    sb.Append(expression[pos++]);
-                    continue;
-                }
-
-                var name = expression[nameStart..pos];
-                int openParen = pos;
-                while (openParen < expression.Length && Validator.IsWhiteSpace(expression[openParen]))
-                    ++openParen;
-                if (openParen >= expression.Length || expression[openParen] != '(')
-                {
-                    sb.Append(name);
-                    continue;
-                }
-
-                // Look up this name as a custom function with optional params
-                var idx = _functions.IndexOf(name);
-                if (idx < 0)
-                {
-                    sb.Append(name);
-                    continue;
-                }
-                var cf = _functions[idx];
-                if (!cf.KeywordOnlyStart.HasValue && (keywordOnly || cf.DefaultExpressions == null || openParen != pos))
-                {
-                    sb.Append(name);
-                    continue;
-                }
-
-                // Check if this is a definition: nameStart == 0 (or only whitespace before) and after ')' there is '='
-                int closeParen = KeywordOnlyArguments.ClosingParen(expression, openParen);
-                if (closeParen < 0)
-                {
-                    sb.Append(name);
-                    continue;
-                }
-
-                // Skip if this is a re-definition: expression[..nameStart].Trim() == "" and '=' follows ')'
-                bool isAtStart = expression[..nameStart].Trim().Length == 0;
-                if (isAtStart)
-                {
-                    int afterClose = closeParen + 1;
-                    while (afterClose < expression.Length && char.IsWhiteSpace(expression[afterClose])) afterClose++;
-                    if (afterClose < expression.Length && expression[afterClose] == '=')
+                    var name = text[nameStart..pos];
+                    int open = pos;
+                    while (open < text.Length && Validator.IsWhiteSpace(text[open]))
+                        ++open;
+                    if (open >= text.Length || text[open] != '(')
                     {
-                        // Rewrite calls in the body, not expressions in the declaration.
-                        sb.Append(expression.AsSpan(nameStart, closeParen + 1 - nameStart));
-                        pos = closeParen + 1;
+                        rewritten.Append(name);
                         continue;
                     }
-                }
 
-                var originalArgs = expression[(openParen + 1)..closeParen];
-                var argsText = RewriteFunctionCallKeywordArgs(originalArgs, keywordOnly, activeDefaults);
-                string resolvedArgs;
-                if (cf.KeywordOnlyStart is int keywordOnlyStart)
-                {
-                    var error = KeywordOnlyArguments.Bind(name, argsText, cf.ParameterCount,
-                        keywordOnlyStart, cf.ParameterName, cf.DefaultExpressions, out var values);
-                    if (error is not null)
-                        throw new MathParserException(error);
+                    int index = _functions.IndexOf(name);
+                    if (index < 0)
+                    {
+                        rewritten.Append(name);
+                        continue;
+                    }
+
+                    var function = _functions[index];
+                    bool strict = function.KeywordOnlyStart.HasValue;
+                    if (!strict && (keywordOnly || function.DefaultExpressions == null || open != pos))
+                    {
+                        rewritten.Append(name);
+                        continue;
+                    }
+
+                    int close = KeywordOnlyArguments.ClosingParen(text, open);
+                    if (close < 0)
+                    {
+                        rewritten.Append(name);
+                        continue;
+                    }
+
+                    if (text.AsSpan(0, nameStart).Trim().IsEmpty &&
+                        text.AsSpan(close + 1).TrimStart().StartsWith("="))
+                    {
+                        rewritten.Append(text.AsSpan(nameStart, close + 1 - nameStart));
+                        pos = close + 1;
+                        continue;
+                    }
+
+                    var args = text[(open + 1)..close];
+                    string[] values;
+                    string[] labels;
+                    if (function.KeywordOnlyStart is int keywordOnlyStart)
+                    {
+                        labels = argumentNames is null ? null : new string[function.ParameterCount];
+                        var error = KeywordOnlyArguments.Bind(name, args, function.ParameterCount,
+                            keywordOnlyStart, function.ParameterName, function.DefaultExpressions, out values, labels);
+                        if (error is not null)
+                            throw new MathParserException(error);
+                        if (labels is not null)
+                            for (int i = keywordOnlyStart; i < labels.Length; ++i)
+                                labels[i] = function.ParameterName(i);
+                    }
+                    else if (!TryResolveKeywordArgs(function, name, args, out values, out labels))
+                    {
+                        rewritten.Append(name);
+                        continue;
+                    }
+
+                    rewritten.Append(name);
+                    if (labels is not null)
+                        argumentNames?.Add(rewritten.Length, labels);
+                    rewritten.Append('(');
                     for (int i = 0; i < values.Length; ++i)
                     {
-                        if (values[i] is not null)
-                            continue;
-                        activeDefaults ??= new();
-                        var defaultKey = (idx, i);
-                        if (!activeDefaults.Add(defaultKey))
-                            throw new MathParserException($"Circular default for parameter '{cf.ParameterName(i)}' in '{name}'.");
-                        values[i] = RewriteFunctionCallKeywordArgs(cf.DefaultExpressions[i], keywordOnly, activeDefaults);
-                        activeDefaults.Remove(defaultKey);
+                        if (i > 0)
+                            rewritten.Append("; ");
+                        if (values[i] is string value)
+                            Rewrite(value);
+                        else if (strict)
+                        {
+                            activeDefaults ??= new();
+                            var defaultKey = (index, i);
+                            if (!activeDefaults.Add(defaultKey))
+                                throw new MathParserException($"Circular default for parameter '{function.ParameterName(i)}' in '{name}'.");
+                            Rewrite(function.DefaultExpressions[i]);
+                            activeDefaults.Remove(defaultKey);
+                        }
+                        else
+                            rewritten.Append(function.DefaultExpressions[i]);
                     }
-                    resolvedArgs = string.Join("; ", values);
-                }
-                else if (!TryResolveKeywordArgs(cf, name, argsText, out resolvedArgs))
-                    resolvedArgs = ReferenceEquals(argsText, originalArgs) ? null : argsText;
-
-                if (resolvedArgs is not null)
-                {
-                    sb.Append(name).Append('(').Append(resolvedArgs).Append(')');
-                    pos = closeParen + 1;
+                    rewritten.Append(')');
+                    pos = close + 1;
                     changed = true;
                 }
-                else
-                {
-                    sb.Append(name);
-                }
             }
-            return changed ? sb.ToString() : expression;
         }
 
-        /// <summary>
-        /// Resolves positional and keyword arguments for a custom function with optional params.
-        /// Returns false if no keyword args and no defaults needed (caller can pass through unchanged).
-        /// </summary>
-        private static bool TryResolveKeywordArgs(CustomFunction cf, string funcName, string argsText, out string resolved)
+        private static bool TryResolveKeywordArgs(CustomFunction function, string name, string args,
+            out string[] values, out string[] labels)
         {
-            resolved = null;
-            var args = SplitAtSemicolonDepth0(argsText);
-            var positional = new List<string>(args.Count);
+            values = null;
+            labels = null;
+            var positional = new List<string>();
             var keywords = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var arg in args)
+            foreach (var arg in SplitAtSemicolonDepth0(args))
             {
                 var trimmed = arg.Trim();
-                if (trimmed.Length == 0) continue;
-                if (TryParseKeywordArg(trimmed, cf, out var paramName, out var value))
-                    keywords[paramName] = value;
+                if (trimmed.Length == 0)
+                    continue;
+                if (TryParseKeywordArg(trimmed, function, out var parameterName, out var value))
+                    keywords[parameterName] = value;
                 else
                     positional.Add(trimmed);
             }
 
-            bool needsKeywords = keywords.Count > 0;
-            bool needsDefaults = positional.Count + keywords.Count < cf.ParameterCount;
-            if (!needsKeywords && !needsDefaults)
-                return false; // no rewriting needed
+            if (keywords.Count == 0 && positional.Count >= function.ParameterCount)
+                return false;
 
-            var result = new string[cf.ParameterCount];
-            int posIdx = 0;
-            for (int i = 0; i < cf.ParameterCount; i++)
+            values = new string[function.ParameterCount];
+            if (keywords.Count > 0)
+                labels = new string[function.ParameterCount];
+            int pos = 0;
+            for (int i = 0; i < function.ParameterCount; ++i)
             {
-                var pName = cf.ParameterName(i);
-                if (keywords.TryGetValue(pName, out var kwVal))
-                    result[i] = kwVal;
-                else if (posIdx < positional.Count)
-                    result[i] = positional[posIdx++];
-                else if (cf.DefaultExpressions[i] != null)
-                    result[i] = cf.DefaultExpressions[i];
-                else
-                    throw Exceptions.InvalidFunction(funcName);
+                var parameter = function.ParameterName(i);
+                if (keywords.TryGetValue(parameter, out var value))
+                {
+                    values[i] = value;
+                    labels[i] = parameter;
+                }
+                else if (pos < positional.Count)
+                    values[i] = positional[pos++];
+                else if (function.DefaultExpressions[i] is null)
+                    throw Exceptions.InvalidFunction(name);
             }
-            resolved = string.Join("; ", result);
             return true;
         }
 

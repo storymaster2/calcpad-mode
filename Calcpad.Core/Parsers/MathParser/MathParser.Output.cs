@@ -192,7 +192,7 @@ namespace Calcpad.Core
                                      tt == TokenTypes.MatrixMultiFunction)
                                 RenderMultiFunctionToken(t, b);
                             else if (tt == TokenTypes.CustomFunction)
-                                RenderCustomFunctionToken(t, b);
+                                RenderCustomFunctionToken(t, b, (rpn[i] as NamedFunctionToken)?.ArgumentNames);
                             else if (tt == TokenTypes.Vector)
                                 RenderVectorToken(t, b);
                             else if (tt == TokenTypes.RowDivisor)
@@ -662,7 +662,7 @@ namespace Calcpad.Core
                         t.ValType = ValueTypes.Vector;
                 }
 
-                void RenderCustomFunctionToken(RenderToken t, RenderToken b)
+                void RenderCustomFunctionToken(RenderToken t, RenderToken b, string[] labels)
                 {
                     var cfParameterCount = t.ParameterCount - 1;
                     if (cfParameterCount < 0)
@@ -670,7 +670,7 @@ namespace Calcpad.Core
                         var cf = _functions[t.Index];
                         cfParameterCount = cf.ParameterCount - 1;
                     }
-                    var s = RenderParameters(t, b, cfParameterCount);
+                    var s = RenderParameters(t, b, cfParameterCount, labels: labels);
                     t.Content = string.Concat(
                         writer.FormatVariable(t.Content, string.Empty, false),
                         "\u200A",
@@ -695,9 +695,16 @@ namespace Calcpad.Core
                     t.MaxOffset = 0;
                 }
 
-                string RenderParameters(RenderToken t, RenderToken b, int count, bool matrix = false)
+                string RenderParameters(RenderToken t, RenderToken b, int count, bool matrix = false, string[] labels = null)
                 {
-                    var s = b.Content;
+                    string WithLabel(int index, string value)
+                    {
+                        var label = labels is not null && index < labels.Length ? labels[index] : null;
+                        return label is null ? value : string.Concat(
+                            writer.FormatVariable(label, string.Empty, false), writer.FormatOperator('='), value);
+                    }
+
+                    var s = WithLabel(count, b.Content);
                     t.Level = b.Level;
                     t.MinOffset = b.MinOffset;
                     t.MaxOffset = b.MaxOffset;
@@ -705,7 +712,7 @@ namespace Calcpad.Core
                     for (int j = 0; j < count; ++j)
                     {
                         var a = stackBuffer.Pop();
-                        s = string.Concat(a.Content, d, s);
+                        s = string.Concat(WithLabel(count - j - 1, a.Content), d, s);
                         if (a.Level > t.Level)
                             t.Level = a.Level;
 

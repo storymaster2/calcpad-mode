@@ -79,6 +79,18 @@
             internal FunctionToken(string content) : base(content, TokenTypes.MultiFunction) { }
         }
 
+        private sealed class NamedFunctionToken : Token
+        {
+            internal readonly string[] ArgumentNames;
+
+            internal NamedFunctionToken(Token function, string[] argumentNames)
+                : base(function.Content, function.Type, function.Order)
+            {
+                Index = function.Index;
+                ArgumentNames = argumentNames;
+            }
+        }
+
         private sealed class ValueToken : Token
         {
             internal IScalarValue Value;

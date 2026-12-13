@@ -90,7 +90,8 @@ namespace Calcpad.Core
                 TokenTypes.Error,
             };
 
-            internal Queue<Token> GetInput(ReadOnlySpan<char> expression, bool allowAssignment)
+            internal Queue<Token> GetInput(ReadOnlySpan<char> expression, bool allowAssignment,
+                Dictionary<int, string[]> argumentNames = null)
             {
                 var tokens = new Queue<Token>(expression.Length);
                 var pt = TokenTypes.None;
@@ -237,6 +238,9 @@ namespace Calcpad.Core
                                 if (tt == TokenTypes.BracketLeft)
                                 {
                                     t = MakeFunctionToken(s, _parser.IsCalculation && tokens.Count != 0);
+                                    if (t.Type == TokenTypes.CustomFunction &&
+                                        argumentNames?.TryGetValue(i, out var labels) == true)
+                                        t = new NamedFunctionToken(t, labels);
                                     if (_isComplex &&
                                            (t.Type == TokenTypes.VectorFunction ||
                                             t.Type == TokenTypes.VectorFunction2 ||
