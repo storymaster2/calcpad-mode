@@ -475,7 +475,9 @@ namespace Calcpad.Server.Services
                 {
                     var parser = new ExpressionParser { Settings = coreSettings };
                     parser.Parse(outputText, true, false);
-                    htmlResult = RemoveEmptyParagraphs(parser.HtmlResult);
+                    htmlResult = forPrint || !storeExports
+                        ? RemoveEmptyParagraphs(parser.HtmlResult)
+                        : PreserveBlankLines(parser.HtmlResult);
                     engineErrorCount = parser.EngineErrorCount;
                 }
                 catch (Exception parseEx)
@@ -911,6 +913,18 @@ tan_angle = tan(angle°)";
                 @"<p>&nbsp;</p>(\r?\n)?",
                 string.Empty
             );
+        }
+
+        private static string PreserveBlankLines(string htmlContent)
+        {
+            // Keep one blank paragraph, unless a heading already supplies the spacing.
+            return System.Text.RegularExpressions.Regex.Replace(
+                htmlContent,
+                @"(?:<p>&nbsp;</p>[ \t\r\n]*)+(?<heading>(?=<h[1-6][\s>]))?",
+                match => match.Groups["heading"].Success
+                    ? string.Empty
+                    : "<p>&nbsp;</p>" + Environment.NewLine,
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         }
 
         private string WrapHtmlResult(string htmlContent, string theme = "light")
