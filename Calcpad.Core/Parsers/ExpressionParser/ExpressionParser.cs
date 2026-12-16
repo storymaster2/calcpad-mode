@@ -1,4 +1,4 @@
-﻿using Markdig;
+using Markdig;
 using Markdig.Renderers;
 using System;
 using System.Collections.Generic;
@@ -532,7 +532,7 @@ namespace Calcpad.Core
             if (Debug && lineCount > 30 && _errors.Count != 0)
                 AppendErrors();
 
-            HtmlResult = _sb.ToString();
+            HtmlResult = AddHeadingCheckIcons(_sb.ToString());
 
             if (_calculate && _startLine == 0)
             {
