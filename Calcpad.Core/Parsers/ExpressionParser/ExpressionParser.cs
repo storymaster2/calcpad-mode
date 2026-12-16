@@ -359,6 +359,24 @@ namespace Calcpad.Core
                 _condition.SetCondition(keyword - Keyword.If);
                 if (IsEnabled())
                 {
+                    // A macro may end with #end if and have a comment at its
+                    // call site. The macro parser places that comment after
+                    // the directive; attach it to the last rendered line.
+                    var suffix = s[_condition.KeywordLength..].TrimStart();
+                    if (_calculate && _isVisible && keyword == Keyword.End_If &&
+                        !suffix.IsEmpty && (suffix[0] == '\'' || suffix[0] == '"'))
+                    {
+                        var previousLength = _sb.Length;
+                        var closingParagraph = _sb.ToString().LastIndexOf("</p>", StringComparison.Ordinal);
+                        ParseTokens(GetTokens(suffix), true, getXml);
+                        var comment = _sb.ToString(previousLength, _sb.Length - previousLength);
+                        _sb.Length = previousLength;
+                        if (closingParagraph >= 0)
+                            _sb.Insert(closingParagraph, " " + comment);
+                        else if (comment.Length != 0)
+                            _sb.Append("<p>").Append(comment).AppendLine("</p>");
+                        return false;
+                    }
                     if (_condition.KeywordLength == s.Length)
                     {
                         if (_condition.IsUnchecked)
