@@ -317,7 +317,9 @@ namespace Calcpad.Highlighter.Linter.Constants
             // Then try prefix match for keywords with expressions (e.g., "#if x > 0")
             foreach (var kvp in KeywordToType)
             {
-                if (normalized.StartsWith(kvp.Key + " ", StringComparison.Ordinal))
+                // A macro's final directive can touch the caller's inline comment.
+                if (normalized.StartsWith(kvp.Key, StringComparison.Ordinal) &&
+                    (char.IsWhiteSpace(normalized[kvp.Key.Length]) || normalized[kvp.Key.Length] is '\'' or '"'))
                     return kvp.Value;
             }
 

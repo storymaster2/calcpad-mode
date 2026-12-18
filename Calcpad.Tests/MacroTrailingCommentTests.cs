@@ -50,4 +50,18 @@ public class MacroTrailingCommentTests
         var tokens = new CalcpadTokenizer().Tokenize(source).Tokens;
         Assert.Contains(tokens, token => token.Type == TokenType.Comment && token.Text.Contains("AISC A360"));
     }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("' [AISC A360 eq. G2-12]")]
+    [InlineData(" '[AISC A360 eq. G2-1]")]
+    public void LintsRealisticMacroWithOrWithoutTrailingComment(string suffix)
+    {
+        var source = "#def limit_check$(name$; value$; limit$)\n" +
+            "#if value$ < limit$\n'name$' <span class=\"ok\">OK</span>\n#else\n'name$' <span class=\"err\">NG</span>\n#end if\n#end def\n" +
+            "b_cp = 2\nt_cp = 1\nE_s = 29000\nF_yp = 50\n" +
+            "limit_check$('Stiffener plate thickness ratio'; b_cp/t_cp; 0.56*sqrt(E_s/F_yp))" + suffix;
+        var result = new CalcpadLinter().Lint(new ContentResolver().GetStagedContent(source));
+        Assert.True(result.Diagnostics.Count == 0, string.Join("\n", result.Diagnostics.Select(d => $"{d.Line} {d.Code} {d.Message}")));
+    }
 }
